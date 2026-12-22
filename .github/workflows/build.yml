@@ -41,8 +41,8 @@ jobs:
                   applicationId 'com.hussein.ant'
                   minSdk 26
                   targetSdk 34
-                  versionCode 4
-                  versionName '4.0'
+                  versionCode 5
+                  versionName '5.0'
                   ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
               }
               compileOptions {
@@ -65,7 +65,8 @@ jobs:
                 <category android:name="android.intent.category.HOME"/>
               </intent>
             </queries>
-            <application android:label="نملة">
+            <application android:label="نملة"
+                android:theme="@android:style/Theme.Material.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
@@ -85,6 +86,9 @@ jobs:
           import random
 
           TAU = 2 * math.pi
+          # speed dp/s, wander, pauses per s, pause length, size dp
+          SPECIES = [(45, 1.8, .25, 1.0, 30), (36, 1.1, .35, 1.8, 52), (60, 3.4, .12, .4, 28),
+                     (150, .4, .8, .3, 44), (32, .7, .12, .8, 44)]
 
 
           def wrap(a):
@@ -92,119 +96,88 @@ jobs:
 
 
           class Ant:
-              def __init__(self, w, h, dp, unit):
-                  self.dp, self.unit = dp, unit
-                  self.x, self.y = w / 2, h / 2
+              def __init__(self, k, dp, speed, scale):
+                  v, self.wander, self.pchance, self.ptime, size = SPECIES[k]
+                  self.k = k
+                  self.unit = size * scale * dp / 100
+                  self.r = 36 * self.unit
+                  self.speed = v * dp * speed
+                  self.x = self.y = self.v = self.noise = self.pause = self.cool = self.phase = 0.0
                   self.hd = random.uniform(0, TAU)
-                  self.v = self.om = self.noise = self.phase = self.t = 0.0
-                  self.turn = 0
-                  self.leaving = False
-                  self.mode, self.timer = "walk", 3.0
-                  self.new_goal(w, h)
+                  self.aim = None
+                  self.turn = 1
 
-              def inside(self, w, h):
-                  m = 26 * self.dp
-                  return random.uniform(m, w - m), random.uniform(m, h - m)
+              def face(self, angle):
+                  self.aim = angle
+                  self.turn = 1 if wrap(angle - self.hd) >= 0 else -1
 
-              def new_goal(self, w, h):
-                  m, r = 24 * self.dp, random.random()
-                  self.leaving = False
-                  self.turn = 0
-                  if r < 0.30:  # corner
-                      g = random.choice([m, w - m]), random.choice([m, h - m])
-                  elif r < 0.55:  # screen edge
-                      gx, gy = self.inside(w, h)
-                      if random.random() < 0.5:
-                          gx = random.choice([m, w - m])
-                      else:
-                          gy = random.choice([m, h - m])
-                      g = gx, gy
-                  elif r < 0.90:  # cross the screen
-                      g = self.inside(w, h)
-                  else:  # walk off the screen
-                      self.leaving = True
-                      out = 70 * self.dp
-                      g = random.choice([-out, w + out]), random.uniform(0, h)
-                  self.gx, self.gy = g
-
-              def reenter(self, w, h):
-                  out = 50 * self.dp
-                  self.gx, self.gy = self.inside(w, h)
-                  self.x, self.y = random.choice(
-                      [(-out, self.gy), (w + out, self.gy), (self.gx, -out), (self.gx, h + out)])
-                  self.hd = math.atan2(self.gy - self.y, self.gx - self.x)
-                  self.om, self.turn, self.leaving = 0.0, 0, False
-
-              def flee(self, tx, ty):
-                  a = math.atan2(self.y - ty, self.x - tx) + random.gauss(0, 0.3)
-                  self.gx = self.x + math.cos(a) * 260 * self.dp
-                  self.gy = self.y + math.sin(a) * 260 * self.dp
-                  self.mode, self.timer = "run", 1.5
-                  self.leaving, self.turn = True, 0
-
-              def step(self, dt, w, h):
-                  dp = self.dp
-                  self.t += dt
-                  self.timer -= dt
-                  if self.timer <= 0:
-                      r = random.random()
-                      if self.mode != "pause" and r < 0.25:
-                          self.mode, self.timer = "pause", random.uniform(0.4, 2.0)
-                      elif r > 0.88:
-                          self.mode, self.timer = "run", random.uniform(0.5, 1.2)
-                      else:
-                          self.mode, self.timer = "walk", random.uniform(2.0, 5.0)
-
-                  dx, dy = self.gx - self.x, self.gy - self.y
-                  if math.hypot(dx, dy) < 22 * dp:
-                      if self.leaving:
-                          self.reenter(w, h)
-                      else:
-                          self.new_goal(w, h)
-                      dx, dy = self.gx - self.x, self.gy - self.y
-
-                  # One goal, one committed turning side: no left/right flicker
-                  diff = wrap(math.atan2(dy, dx) - self.hd)
-                  if abs(diff) < 0.5:
-                      self.turn = 0
-                  elif not self.turn and abs(diff) > 2.0:
-                      self.turn = 1 if diff > 0 else -1
-                  if self.turn and diff * self.turn < 0:
-                      diff += self.turn * TAU
-
-                  moving = self.mode != "pause"
-                  # Smooth correlated wander instead of per-frame noise
-                  self.noise += -3 * self.noise * dt + 2.0 * math.sqrt(dt) * random.gauss(0, 1)
-                  limit = 4 + self.v / (20 * dp)
-                  want = max(-limit, min(limit, 3 * diff)) + self.noise if moving else 0.0
-                  self.om += (want - self.om) * min(1, 8 * dt)
-
-                  speed = {"pause": 0, "walk": 55, "run": 130}[self.mode] * dp
-                  speed *= max(0.3, math.cos(min(abs(diff), math.pi) / 2))
-                  self.v += (speed - self.v) * min(1, 6 * dt)
-                  self.hd += self.om * dt
+              def move(self, dt, w, h):
+                  m = self.r
+                  self.cool -= dt
+                  self.pause -= dt
+                  if self.pause <= 0 and random.random() < self.pchance * dt:
+                      self.pause = random.uniform(.5, 1.5) * self.ptime
+                  c, s = math.cos(self.hd), math.sin(self.hd)
+                  wall = (self.x <= m and c < 0) or (self.x >= w - m and c > 0) \
+                      or (self.y <= m and s < 0) or (self.y >= h - m and s > 0)
+                  if wall and self.aim is None:
+                      self.face(math.atan2(h / 2 - self.y, w / 2 - self.x) + random.gauss(0, .5))
+                  self.noise += -3 * self.noise * dt + self.wander * math.sqrt(dt) * random.gauss(0, 1)
+                  om = self.noise if self.pause <= 0 else 0.0
+                  if self.aim is not None:
+                      diff = wrap(self.aim - self.hd)
+                      if diff * self.turn < 0 and abs(diff) > 2:
+                          diff += self.turn * TAU
+                      om = max(-7, min(7, 5 * diff))
+                      if abs(diff) < .15:
+                          self.aim = None
+                  self.v += ((0 if self.pause > 0 else self.speed) - self.v) * min(1, 8 * dt)
+                  self.hd += om * dt
                   self.x += math.cos(self.hd) * self.v * dt
                   self.y += math.sin(self.hd) * self.v * dt
+                  self.phase = (self.phase + self.v * dt / (28 * self.unit) + abs(om) * dt * .08) % 1
 
-                  # Tripod gait; stance feet move back exactly as far as the body moves
-                  stride = 14 * self.unit
-                  self.phase = (self.phase + self.v * dt / (2 * stride) + abs(self.om) * dt * 0.12) % 1
+              def bump(self, away):
+                  if self.cool <= 0:
+                      self.face(away + random.gauss(0, .6))
+                      self.pause = random.uniform(.1, .3)
+                      self.cool = .6
 
-                  amp, rate = (0.45, 5) if not moving else (0.18, 11)
-                  out = [self.x, self.y, self.hd,
-                         amp * math.sin(self.t * rate) + 0.1 * math.sin(self.t * 17),
-                         amp * math.sin(self.t * rate * 1.3 + 2) + 0.1 * math.sin(self.t * 13)]
-                  for side in (-1, 1):
-                      for i in range(3):
-                          p = (self.phase + 0.5 * ((i + (side > 0)) % 2)) % 1
-                          if p < 0.5:
-                              off, lift = 7 - 28 * p, 0.0
-                          else:
-                              q = (p - 0.5) * 2
-                              off = -7 + 14 * q * q * (3 - 2 * q)
-                              lift = math.sin(math.pi * q)
-                          fx, fy = ((31, 22), (5, 33), (-33, 28))[i]
-                          out += [fx + off, side * fy * (1 - 0.1 * lift), lift]
+
+          class World:
+              def __init__(self, w, h, dp, counts, speed, scale):
+                  self.ants = []
+                  for k, n in enumerate(str(counts).split(",")):
+                      for _ in range(int(n)):
+                          a = Ant(k, dp, speed, scale)
+                          for _ in range(200):
+                              a.x, a.y = random.uniform(a.r, w - a.r), random.uniform(a.r, h - a.r)
+                              if all(math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r for b in self.ants):
+                                  break
+                          self.ants.append(a)
+
+              def step(self, dt, w, h):
+                  for a in self.ants:
+                      a.move(dt, w, h)
+                  for _ in range(3):
+                      for i, a in enumerate(self.ants):
+                          for b in self.ants[i + 1:]:
+                              dx, dy, need = b.x - a.x, b.y - a.y, a.r + b.r
+                              if abs(dx) < need and abs(dy) < need:
+                                  d = math.hypot(dx, dy)
+                                  if d < need:
+                                      angle = math.atan2(dy, dx)
+                                      push = (need - d) / 2
+                                      px, py = math.cos(angle) * push, math.sin(angle) * push
+                                      a.x, a.y, b.x, b.y = a.x - px, a.y - py, b.x + px, b.y + py
+                                      a.bump(angle + math.pi)
+                                      b.bump(angle)
+                      for a in self.ants:
+                          a.x = min(max(a.x, a.r), w - a.r)
+                          a.y = min(max(a.y, a.r), h - a.r)
+                  out = []
+                  for a in self.ants:
+                      out += [a.k, a.x, a.y, a.hd, a.phase]
                   return out
           EOF
           cat > $J/MainActivity.java <<'EOF'
@@ -213,55 +186,193 @@ jobs:
           import android.app.Activity;
           import android.content.Intent;
           import android.content.SharedPreferences;
-          import android.widget.Switch;
-          import android.widget.Toast;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
           import android.provider.Settings;
-          import android.view.Gravity;
-          import android.widget.Button;
-          import android.widget.LinearLayout;
+          import android.view.View;
+          import android.widget.*;
+          import java.util.Random;
+          import java.util.function.IntConsumer;
 
           public class MainActivity extends Activity {
-              @Override protected void onCreate(Bundle b) {
-                  super.onCreate(b);
-                  LinearLayout l = new LinearLayout(this);
-                  l.setOrientation(LinearLayout.VERTICAL);
-                  l.setGravity(Gravity.CENTER);
-                  Button start = new Button(this);
-                  start.setText("تشغيل النملة");
-                  start.setOnClickListener(v -> {
-                      if (!Settings.canDrawOverlays(this)) {
-                          startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                  Uri.parse("package:" + getPackageName())));
-                      } else {
-                          startForegroundService(new Intent(this, AntService.class));
-                      }
-                  });
-                  Button stop = new Button(this);
-                  stop.setText("إيقاف");
-                  stop.setOnClickListener(v -> stopService(new Intent(this, AntService.class)));
-                  l.addView(start);
-                  l.addView(stop);
-                  SharedPreferences cfg = getSharedPreferences("cfg", MODE_PRIVATE);
+              static final String[][] ANTS = {
+                  {"النملة السوداء الحديقية", "Lasius niger", "صغيرة، مسار متعرج ووقفات قصيرة"},
+                  {"النملة النجارة", "Camponotus ligniperda", "كبيرة، بطيئة، تتوقف طويلاً"},
+                  {"نملة النار الحمراء", "Solenopsis invicta", "صغيرة، نشطة وكثيرة الانعطاف"},
+                  {"النملة الفضية الصحراوية", "Cataglyphis bombycina", "سريعة جداً، مسارات مستقيمة"},
+                  {"النملة الحاصدة", "Messor barbarus", "رأس كبير، مشي بطيء ثابت"}};
+              private final int[] count = new int[5];
+              private SharedPreferences cfg;
+              private TextView total;
+              private float dp;
+
+              @Override protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  dp = getResources().getDisplayMetrics().density;
+                  cfg = getSharedPreferences("cfg", MODE_PRIVATE);
+                  String[] saved = cfg.getString("counts", "3,0,0,0,0").split(",");
+                  LinearLayout root = column();
+                  root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                  root.setPadding(px(20), px(28), px(20), px(32));
+                  TextView title = text("مستعمرتي", 32, 0xFFF4F1EA);
+                  title.setTypeface(Typeface.DEFAULT_BOLD);
+                  root.addView(title);
+                  total = text("", 15, 0xFF9AA3B2);
+                  root.addView(total);
+
+                  LinearLayout tabs = new LinearLayout(this);
+                  String[] names = {"🐜 النمل", "🕷 العناكب 🔒", "🦂 العقارب 🔒"};
+                  for (int i = 0; i < 3; i++) {
+                      boolean open = i == 0;
+                      tabs.addView(button(names[i], open ? 0xFFE8A33D : 0xFF1A1E26, open ? 0xFF15110A : 0xFF6E7684,
+                              () -> { if (!open) toast("هذا القسم سيضاف لاحقاً"); }), weight());
+                  }
+                  root.addView(tabs);
+
+                  SeekBar[] bars = new SeekBar[5];
+                  for (int i = 0; i < 5; i++) {
+                      final int k = i;
+                      count[k] = Integer.parseInt(saved[k]);
+                      LinearLayout card = card(root);
+                      card.addView(text(ANTS[k][0], 18, 0xFFF4F1EA));
+                      TextView latin = text(ANTS[k][1], 14, 0xFFE8A33D);
+                      latin.setTypeface(Typeface.defaultFromStyle(Typeface.ITALIC));
+                      card.addView(latin);
+                      card.addView(text(ANTS[k][2], 13, 0xFF9AA3B2));
+                      bars[k] = slider(card, "العدد", 0, 20, count[k], v -> { count[k] = v; save(); });
+                  }
+
+                  LinearLayout options = card(root);
+                  slider(options, "السرعة ٪", 50, 200, cfg.getInt("speed", 100),
+                          v -> cfg.edit().putInt("speed", v).apply());
+                  slider(options, "الحجم ٪", 60, 160, cfg.getInt("size", 100),
+                          v -> cfg.edit().putInt("size", v).apply());
                   Switch only = new Switch(this);
-                  only.setText("الظهور في الشاشة الرئيسية واختيار التطبيقات فقط");
-                  only.setPadding(48, 48, 48, 48);
+                  only.setText("الشاشة الرئيسية واختيار التطبيقات فقط");
+                  only.setTextColor(0xFFF4F1EA);
                   only.setChecked(cfg.getBoolean("homeOnly", false));
                   only.setOnCheckedChangeListener((btn, on) -> {
                       cfg.edit().putBoolean("homeOnly", on).apply();
                       if (on && !AntService.hasUsageAccess(this)) {
-                          Toast.makeText(this, "فعّل «الوصول إلى بيانات الاستخدام» لتطبيق نملة",
-                                  Toast.LENGTH_LONG).show();
                           startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
                       }
                   });
-                  l.addView(only);
-                  setContentView(l);
+                  options.addView(only);
+
+                  root.addView(button("▶  تشغيل / تطبيق التغييرات", 0xFFE8A33D, 0xFF15110A, this::start));
+                  root.addView(button("🎲  خليط عشوائي", 0xFF1A1E26, 0xFFF4F1EA, () -> {
+                      Random r = new Random();
+                      for (SeekBar b : bars) b.setProgress(r.nextInt(9));
+                  }));
+                  root.addView(button("إيقاف", 0xFF1A1E26, 0xFFFF7B72,
+                          () -> stopService(new Intent(this, AntService.class))));
+
+                  save();
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.setBackgroundColor(0xFF0F1115);
+                  scroll.setFitsSystemWindows(true);
+                  scroll.addView(root);
+                  setContentView(scroll);
                   if (Build.VERSION.SDK_INT >= 33) {
                       requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
                   }
+              }
+
+              private void start() {
+                  if (!Settings.canDrawOverlays(this)) {
+                      startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                              Uri.parse("package:" + getPackageName())));
+                  } else {
+                      startForegroundService(new Intent(this, AntService.class));
+                  }
+              }
+
+              private void save() {
+                  StringBuilder s = new StringBuilder();
+                  int sum = 0;
+                  for (int n : count) {
+                      s.append(n).append(',');
+                      sum += n;
+                  }
+                  cfg.edit().putString("counts", s.substring(0, s.length() - 1)).apply();
+                  total.setText("عدد النمل المختار: " + sum);
+              }
+
+              private int px(int v) { return (int) (v * dp); }
+
+              private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+              private LinearLayout column() {
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  return l;
+              }
+
+              private TextView text(String s, int sp, int color) {
+                  TextView t = new TextView(this);
+                  t.setText(s);
+                  t.setTextSize(sp);
+                  t.setTextColor(color);
+                  return t;
+              }
+
+              private GradientDrawable round(int color) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(color);
+                  g.setCornerRadius(24 * dp);
+                  return g;
+              }
+
+              private LinearLayout.LayoutParams weight() {
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+                  p.setMargins(px(3), px(14), px(3), 0);
+                  return p;
+              }
+
+              private LinearLayout card(LinearLayout parent) {
+                  LinearLayout c = column();
+                  c.setBackground(round(0xFF1A1E26));
+                  c.setPadding(px(18), px(16), px(18), px(16));
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+                  p.topMargin = px(14);
+                  parent.addView(c, p);
+                  return c;
+              }
+
+              private Button button(String s, int bg, int fg, Runnable action) {
+                  Button b = new Button(this);
+                  b.setText(s);
+                  b.setAllCaps(false);
+                  b.setTextColor(fg);
+                  b.setBackground(round(bg));
+                  b.setStateListAnimator(null);
+                  b.setOnClickListener(v -> action.run());
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, px(52));
+                  p.topMargin = px(12);
+                  b.setLayoutParams(p);
+                  return b;
+              }
+
+              private SeekBar slider(LinearLayout box, String label, int min, int max, int value, IntConsumer f) {
+                  TextView t = text(label + ": " + value, 15, 0xFFF4F1EA);
+                  SeekBar b = new SeekBar(this);
+                  b.setMax(max - min);
+                  b.setProgress(value - min);
+                  b.setPadding(px(12), px(10), px(12), px(10));
+                  b.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                      @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
+                          t.setText(label + ": " + (p + min));
+                          f.accept(p + min);
+                      }
+                      @Override public void onStartTrackingTouch(SeekBar s) { }
+                      @Override public void onStopTrackingTouch(SeekBar s) { }
+                  });
+                  box.addView(t);
+                  box.addView(b);
+                  return b;
               }
           }
           EOF
@@ -277,6 +388,7 @@ jobs:
           import android.os.Looper;
           import android.content.Context;
           import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.content.pm.ServiceInfo;
           import android.graphics.*;
           import android.os.Build;
@@ -291,9 +403,11 @@ jobs:
               private WindowManager wm;
               private WindowManager.LayoutParams lp;
               private AntView view;
-              private PyObject ant;
-              private float[] s;
-              private int size;
+              private PyObject world;
+              private final float[] s = new float[23];
+              private float[] all = new float[0];
+              private float scale = 1;
+              
               private long last;
               private final Handler handler = new Handler(Looper.getMainLooper());
               private boolean visible = true;
@@ -354,6 +468,7 @@ jobs:
                       return START_NOT_STICKY;
                   }
                   if (view == null) addAnt();
+                  else load();
                   return START_STICKY;
               }
 
@@ -377,28 +492,36 @@ jobs:
                   }
               }
 
+              static final float[] SIZE = {30, 52, 28, 44, 44};
+              // head, thorax, gaster, legs
+              static final int[][] LOOK = {
+                  {0xFF1E1410, 0xFF241812, 0xFF1A110D, 0xFF3A2418},
+                  {0xFF14100E, 0xFF7A2E14, 0xFF120E0C, 0xFF5A2410},
+                  {0xFF8A3A12, 0xFF9A4416, 0xFF2E140A, 0xFF8A4A20},
+                  {0xFF9A9C98, 0xFF8E908C, 0xFFB4B7B2, 0xFF55504A},
+                  {0xFF7A2410, 0xFF17100E, 0xFF100B09, 0xFF2A150C}};
+
+              private void load() {
+                  SharedPreferences cfg = getSharedPreferences("cfg", MODE_PRIVATE);
+                  DisplayMetrics m = getResources().getDisplayMetrics();
+                  scale = cfg.getInt("size", 100) / 100f;
+                  world = Python.getInstance().getModule("ant").callAttr("World", m.widthPixels, m.heightPixels,
+                          m.density, cfg.getString("counts", "3,0,0,0,0"), cfg.getInt("speed", 100) / 100f, scale);
+                  update(0.016f);
+              }
+
               private void addAnt() {
                   if (!Python.isStarted()) Python.start(new AndroidPlatform(this));
                   wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
-                  DisplayMetrics m = getResources().getDisplayMetrics();
-                  size = (int) (56 * m.density);
-                  ant = Python.getInstance().getModule("ant").callAttr(
-                          "Ant", m.widthPixels, m.heightPixels, m.density, size / 100f);
-                  lp = new WindowManager.LayoutParams(size, size,
+                  view = new AntView(this);
+                  load();
+                  lp = new WindowManager.LayoutParams(-1, -1,
                           WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                           WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                                  | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                                  | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                                  | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                           PixelFormat.TRANSLUCENT);
-                  lp.gravity = Gravity.TOP | Gravity.LEFT;
-                  view = new AntView(this);
-                  view.setOnTouchListener((v, e) -> {
-                      if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                          ant.callAttr("flee", e.getRawX(), e.getRawY());
-                      }
-                      return true;
-                  });
-                  update(0.016f);
+                  lp.alpha = 0.8f; // Android 12+ blocks touches under a more opaque overlay
                   wm.addView(view, lp);
                   Choreographer.getInstance().postFrameCallback(this);
                   since = System.currentTimeMillis() - 24 * 3600 * 1000L;
@@ -407,19 +530,19 @@ jobs:
 
               private void update(float dt) {
                   DisplayMetrics m = getResources().getDisplayMetrics();
-                  s = ant.callAttr("step", dt, m.widthPixels, m.heightPixels).toJava(float[].class);
-                  lp.x = (int) (s[0] - size / 2f);
-                  lp.y = (int) (s[1] - size / 2f);
+                  int w = view.getWidth() > 0 ? view.getWidth() : m.widthPixels;
+                  int h = view.getHeight() > 0 ? view.getHeight() : m.heightPixels;
+                  all = world.callAttr("step", dt, w, h).toJava(float[].class);
               }
 
               @Override public void doFrame(long now) {
                   if (view == null) return;
-                  float dt = last == 0 ? 0.016f : Math.min((now - last) / 1e9f, 0.05f);
+                  Choreographer.getInstance().postFrameCallback(this);
+                  if (last != 0 && now - last < 30_000_000L) return; // about 30 fps
+                  float dt = last == 0 ? 0.033f : Math.min((now - last) / 1e9f, 0.05f);
                   last = now;
                   update(dt);
-                  wm.updateViewLayout(view, lp);
                   view.invalidate();
-                  Choreographer.getInstance().postFrameCallback(this);
               }
 
               @Override public void onDestroy() {
@@ -437,13 +560,16 @@ jobs:
                   private final Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
                   private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
                   private final RectF box = new RectF(-50, -50, 50, 50);
-                  private final Bitmap body, shade;
+                  private final Bitmap[][] bmp = new Bitmap[5][2];
+                  private int leg;
 
                   AntView(Context c) {
                       super(c);
                       glow.setShader(new RadialGradient(0, 0, 1, 0x50E8D2C0, 0x00E8D2C0, Shader.TileMode.CLAMP));
-                      body = render(false);
-                      shade = render(true);
+                      for (int k = 0; k < 5; k++) {
+                          bmp[k][0] = render(false, k);
+                          bmp[k][1] = render(true, k);
+                      }
                       p.setMaskFilter(null);
                   }
 
@@ -474,13 +600,19 @@ jobs:
                       c.drawLine(x1, y1, x2, y2, p);
                   }
 
-                  private void shell(Canvas c, Path path, boolean shadow) {
+                  private int mix(int color, float f) {
+                      return Color.rgb(Math.min(255, (int) (Color.red(color) * f)),
+                              Math.min(255, (int) (Color.green(color) * f)),
+                              Math.min(255, (int) (Color.blue(color) * f)));
+                  }
+
+                  private void shell(Canvas c, Path path, boolean shadow, int tone) {
                       RectF b = new RectF();
                       path.computeBounds(b, true);
-                      ink(shadow ? 0x55000000 : 0xFF1E110C);
+                      ink(shadow ? 0x55000000 : tone);
                       if (!shadow) {
                           p.setShader(new RadialGradient(b.centerX(), b.centerY(), b.width() * 0.65f,
-                                  new int[]{0xFF3D271D, 0xFF1E110C, 0xFF070302},
+                                  new int[]{mix(tone, 1.7f), tone, mix(tone, 0.4f)},
                                   new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
                       }
                       c.drawPath(path, p);
@@ -496,15 +628,15 @@ jobs:
                       c.restore();
                   }
 
-                  private Bitmap render(boolean shadow) {
-                      int n = size * 2;
+                  private Bitmap render(boolean shadow, int k) {
+                      int n = (int) (SIZE[k] * 2 * getResources().getDisplayMetrics().density);
                       Bitmap bitmap = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
                       Canvas c = new Canvas(bitmap);
                       c.translate(n / 2f, n / 2f);
                       c.scale(n / 100f, n / 100f);
                       p.setMaskFilter(shadow ? new BlurMaskFilter(1.8f, BlurMaskFilter.Blur.NORMAL) : null);
 
-                      ink(shadow ? 0x55000000 : 0xFF1B0E09);
+                      ink(shadow ? 0x55000000 : LOOK[k][1]);
                       line(c, -11, 0, -3, 0, 1.8f);
                       for (int side = -1; side <= 1; side += 2) {
                           Path jaw = new Path();
@@ -515,15 +647,19 @@ jobs:
                           jaw.lineTo(36.5f, side * 2);
                           jaw.lineTo(34, side * 1.5f);
                           jaw.close();
-                          ink(shadow ? 0x55000000 : 0xFF4A2312);
+                          ink(shadow ? 0x55000000 : LOOK[k][0]);
                           c.drawPath(jaw, p);
                       }
                       Path gaster = shape(-42, -40, -6, -34, -12, -26, -12, -18, -12, -11, -7, -10, 0);
-                      shell(c, gaster, shadow);
-                      shell(c, shape(-10, -9, -3.6f, -6, -3.6f, -4, 0), shadow);
+                      shell(c, gaster, shadow, LOOK[k][2]);
+                      shell(c, shape(-10, -9, -3.6f, -6, -3.6f, -4, 0), shadow, LOOK[k][1]);
+                      if (k == 2 || k == 4) shell(c, shape(-6, -5, -3, -3, -3, -2, 0), shadow, LOOK[k][1]);
                       shell(c, shape(-4, -3, -5, 2, -5, 4, -3.4f, 6, -2.4f, 7, -3, 9, -4.6f,
-                              13, -6.4f, 17, -4, 17, 0), shadow);
-                      shell(c, shape(16, 16, -6, 19, -10, 24, -9.5f, 29, -9, 35, -5, 35, 0), shadow);
+                              13, -6.4f, 17, -4, 17, 0), shadow, LOOK[k][1]);
+                      c.save();
+                      if (k == 4) c.scale(1.08f, 1.25f, 18, 0);
+                      shell(c, shape(16, 16, -6, 19, -10, 24, -9.5f, 29, -9, 35, -5, 35, 0), shadow, LOOK[k][0]);
+                      c.restore();
                       if (shadow) return bitmap;
 
                       c.save();
@@ -557,7 +693,7 @@ jobs:
 
                   // dx, dy: shadow offset of the raised body; grounded feet keep their place
                   private void legs(Canvas c, boolean shadow, float dx, float dy) {
-                      ink(shadow ? 0x38000000 : 0xFF2C160D);
+                      ink(shadow ? 0x38000000 : leg);
                       float more = shadow ? 0.7f : 0;
                       float[] hx = {12, 7, 2};
                       int k = 5;
@@ -581,7 +717,7 @@ jobs:
                   }
 
                   private void antennae(Canvas c, boolean shadow) {
-                      ink(shadow ? 0x45000000 : 0xFF321A0F);
+                      ink(shadow ? 0x45000000 : leg);
                       for (int j = 0; j < 2; j++) {
                           int side = j == 0 ? -1 : 1;
                           float ex = 38, ey = side * 14;
@@ -596,31 +732,49 @@ jobs:
                   }
 
                   @Override protected void onDraw(Canvas c) {
-                      float u = getWidth() / 100f;
-                      float cs = (float) Math.cos(s[2]), sn = (float) Math.sin(s[2]);
-                      float dx = 2.5f * cs + 4 * sn, dy = 4 * cs - 2.5f * sn;
-                      c.translate(getWidth() / 2f, getHeight() / 2f);
-                      c.rotate((float) Math.toDegrees(s[2]));
-                      c.scale(u, u);
-
-                      legs(c, true, dx, dy);
-                      c.save();
-                      c.translate(dx, dy);
-                      c.drawBitmap(shade, null, box, bp);
-                      antennae(c, true);
-                      c.restore();
-
-                      legs(c, false, 0, 0);
-                      antennae(c, false);
-                      c.drawBitmap(body, null, box, bp);
-
-                      // glossy reflections stay on the side facing the fixed light
-                      double a = -2.2 - s[2];
-                      float lx = (float) Math.cos(a), ly = (float) Math.sin(a);
-                      for (float[] g : new float[][]{{-26, 11, 8}, {9, 6, 3.5f}, {25, 6, 6}}) {
+                      float density = getResources().getDisplayMetrics().density;
+                      double time = android.os.SystemClock.uptimeMillis() / 1000.0;
+                      float[] footX = {31, 5, -33}, footY = {22, 33, 28};
+                      for (int a = 0; a + 4 < all.length; a += 5) {
+                          int k = (int) all[a];
+                          float u = SIZE[k] * scale * density / 100f, reach = k == 3 ? 1.12f : 1f;
+                          s[2] = all[a + 3];
+                          s[3] = 0.3f * (float) Math.sin(time * 9 + a);
+                          s[4] = 0.3f * (float) Math.sin(time * 11 + a * 2);
+                          int j = 5;
+                          for (int side = -1; side <= 1; side += 2) {
+                              for (int i = 0; i < 3; i++) {
+                                  float q = (all[a + 4] + 0.5f * ((i + (side > 0 ? 1 : 0)) % 2)) % 1;
+                                  float off = 7 - 28 * q, lift = 0;
+                                  if (q >= 0.5f) {
+                                      float e = (q - 0.5f) * 2;
+                                      off = -7 + 14 * e * e * (3 - 2 * e);
+                                      lift = (float) Math.sin(Math.PI * e);
+                                  }
+                                  s[j++] = (footX[i] + off) * reach;
+                                  s[j++] = side * footY[i] * (1 - 0.1f * lift) * reach;
+                                  s[j++] = lift;
+                              }
+                          }
+                          float cs = (float) Math.cos(s[2]), sn = (float) Math.sin(s[2]);
+                          float dx = 2.5f * cs + 4 * sn, dy = 4 * cs - 2.5f * sn;
+                          leg = LOOK[k][3];
                           c.save();
-                          c.translate(g[0] + lx * g[1] * 0.35f, ly * g[2] * 0.35f);
-                          c.scale(g[1] * 0.6f, g[2] * 0.5f);
+                          c.translate(all[a + 1], all[a + 2]);
+                          c.rotate((float) Math.toDegrees(s[2]));
+                          c.scale(u, u);
+                          legs(c, true, dx, dy);
+                          c.save();
+                          c.translate(dx, dy);
+                          c.drawBitmap(bmp[k][1], null, box, bp);
+                          antennae(c, true);
+                          c.restore();
+                          legs(c, false, 0, 0);
+                          antennae(c, false);
+                          c.drawBitmap(bmp[k][0], null, box, bp);
+                          double light = -2.2 - s[2];
+                          c.translate(-24 + 4 * (float) Math.cos(light), 3 * (float) Math.sin(light));
+                          c.scale(7, 4);
                           c.drawCircle(0, 0, 1, glow);
                           c.restore();
                       }
