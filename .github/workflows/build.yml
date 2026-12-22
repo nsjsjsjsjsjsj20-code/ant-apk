@@ -8,17 +8,63 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
       - name: Build
         run: |
-          mkdir -p src out/classes
-          cat > AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-              package="com.hussein.ant" android:versionCode="1" android:versionName="1.0">
-            <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+          J=app/src/main/java/com/hussein/ant
+          mkdir -p $J app/src/main/python
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+              id 'com.chaquo.python' version '16.1.0' apply false
+          }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+              id 'com.chaquo.python'
+          }
+          android {
+              namespace 'com.hussein.ant'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.hussein.ant'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 3
+                  versionName '3.0'
+                  ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          chaquopy { defaultConfig { version '3.11' } }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
             <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
+            <queries>
+              <intent>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.HOME"/>
+              </intent>
+            </queries>
             <application android:label="نملة">
               <activity android:name=".MainActivity" android:exported="true">
                 <intent-filter>
@@ -34,11 +80,141 @@ jobs:
             </application>
           </manifest>
           EOF
-          cat > src/MainActivity.java <<'EOF'
+          cat > app/src/main/python/ant.py <<'EOF'
+          import math
+          import random
+
+          TAU = 2 * math.pi
+
+
+          def wrap(a):
+              return (a + math.pi) % TAU - math.pi
+
+
+          class Ant:
+              def __init__(self, w, h, dp, unit):
+                  self.dp, self.unit = dp, unit
+                  self.x, self.y = w / 2, h / 2
+                  self.hd = random.uniform(0, TAU)
+                  self.v = self.om = self.noise = self.phase = self.t = 0.0
+                  self.turn = 0
+                  self.leaving = False
+                  self.mode, self.timer = "walk", 3.0
+                  self.new_goal(w, h)
+
+              def inside(self, w, h):
+                  m = 26 * self.dp
+                  return random.uniform(m, w - m), random.uniform(m, h - m)
+
+              def new_goal(self, w, h):
+                  m, r = 24 * self.dp, random.random()
+                  self.leaving = False
+                  self.turn = 0
+                  if r < 0.30:  # corner
+                      g = random.choice([m, w - m]), random.choice([m, h - m])
+                  elif r < 0.55:  # screen edge
+                      gx, gy = self.inside(w, h)
+                      if random.random() < 0.5:
+                          gx = random.choice([m, w - m])
+                      else:
+                          gy = random.choice([m, h - m])
+                      g = gx, gy
+                  elif r < 0.90:  # cross the screen
+                      g = self.inside(w, h)
+                  else:  # walk off the screen
+                      self.leaving = True
+                      out = 70 * self.dp
+                      g = random.choice([-out, w + out]), random.uniform(0, h)
+                  self.gx, self.gy = g
+
+              def reenter(self, w, h):
+                  out = 50 * self.dp
+                  self.gx, self.gy = self.inside(w, h)
+                  self.x, self.y = random.choice(
+                      [(-out, self.gy), (w + out, self.gy), (self.gx, -out), (self.gx, h + out)])
+                  self.hd = math.atan2(self.gy - self.y, self.gx - self.x)
+                  self.om, self.turn, self.leaving = 0.0, 0, False
+
+              def flee(self, tx, ty):
+                  a = math.atan2(self.y - ty, self.x - tx) + random.gauss(0, 0.3)
+                  self.gx = self.x + math.cos(a) * 260 * self.dp
+                  self.gy = self.y + math.sin(a) * 260 * self.dp
+                  self.mode, self.timer = "run", 1.5
+                  self.leaving, self.turn = True, 0
+
+              def step(self, dt, w, h):
+                  dp = self.dp
+                  self.t += dt
+                  self.timer -= dt
+                  if self.timer <= 0:
+                      r = random.random()
+                      if self.mode != "pause" and r < 0.25:
+                          self.mode, self.timer = "pause", random.uniform(0.4, 2.0)
+                      elif r > 0.88:
+                          self.mode, self.timer = "run", random.uniform(0.5, 1.2)
+                      else:
+                          self.mode, self.timer = "walk", random.uniform(2.0, 5.0)
+
+                  dx, dy = self.gx - self.x, self.gy - self.y
+                  if math.hypot(dx, dy) < 22 * dp:
+                      if self.leaving:
+                          self.reenter(w, h)
+                      else:
+                          self.new_goal(w, h)
+                      dx, dy = self.gx - self.x, self.gy - self.y
+
+                  # One goal, one committed turning side: no left/right flicker
+                  diff = wrap(math.atan2(dy, dx) - self.hd)
+                  if abs(diff) < 0.5:
+                      self.turn = 0
+                  elif not self.turn and abs(diff) > 2.0:
+                      self.turn = 1 if diff > 0 else -1
+                  if self.turn and diff * self.turn < 0:
+                      diff += self.turn * TAU
+
+                  moving = self.mode != "pause"
+                  # Smooth correlated wander instead of per-frame noise
+                  self.noise += -3 * self.noise * dt + 2.0 * math.sqrt(dt) * random.gauss(0, 1)
+                  limit = 4 + self.v / (20 * dp)
+                  want = max(-limit, min(limit, 3 * diff)) + self.noise if moving else 0.0
+                  self.om += (want - self.om) * min(1, 8 * dt)
+
+                  speed = {"pause": 0, "walk": 55, "run": 130}[self.mode] * dp
+                  speed *= max(0.3, math.cos(min(abs(diff), math.pi) / 2))
+                  self.v += (speed - self.v) * min(1, 6 * dt)
+                  self.hd += self.om * dt
+                  self.x += math.cos(self.hd) * self.v * dt
+                  self.y += math.sin(self.hd) * self.v * dt
+
+                  # Tripod gait; stance feet move back exactly as far as the body moves
+                  stride = 14 * self.unit
+                  self.phase = (self.phase + self.v * dt / (2 * stride) + abs(self.om) * dt * 0.12) % 1
+
+                  amp, rate = (0.45, 5) if not moving else (0.18, 11)
+                  out = [self.x, self.y, self.hd,
+                         amp * math.sin(self.t * rate) + 0.1 * math.sin(self.t * 17),
+                         amp * math.sin(self.t * rate * 1.3 + 2) + 0.1 * math.sin(self.t * 13)]
+                  for side in (-1, 1):
+                      for i in range(3):
+                          p = (self.phase + 0.5 * ((i + (side > 0)) % 2)) % 1
+                          if p < 0.5:
+                              off, lift = 7 - 28 * p, 0.0
+                          else:
+                              q = (p - 0.5) * 2
+                              off = -7 + 14 * q * q * (3 - 2 * q)
+                              lift = math.sin(math.pi * q)
+                          fx, fy = ((27, 24), (3, 31), (-27, 27))[i]
+                          out += [fx + off, side * fy * (1 - 0.1 * lift), lift]
+                  return out
+          EOF
+          cat > $J/MainActivity.java <<'EOF'
           package com.hussein.ant;
 
           import android.app.Activity;
           import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.widget.Switch;
+          import android.widget.Toast;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
@@ -68,6 +244,20 @@ jobs:
                   stop.setOnClickListener(v -> stopService(new Intent(this, AntService.class)));
                   l.addView(start);
                   l.addView(stop);
+                  SharedPreferences cfg = getSharedPreferences("cfg", MODE_PRIVATE);
+                  Switch only = new Switch(this);
+                  only.setText("الظهور في الشاشة الرئيسية واختيار التطبيقات فقط");
+                  only.setPadding(48, 48, 48, 48);
+                  only.setChecked(cfg.getBoolean("homeOnly", false));
+                  only.setOnCheckedChangeListener((btn, on) -> {
+                      cfg.edit().putBoolean("homeOnly", on).apply();
+                      if (on && !AntService.hasUsageAccess(this)) {
+                          Toast.makeText(this, "فعّل «الوصول إلى بيانات الاستخدام» لتطبيق نملة",
+                                  Toast.LENGTH_LONG).show();
+                          startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+                      }
+                  });
+                  l.addView(only);
                   setContentView(l);
                   if (Build.VERSION.SDK_INT >= 33) {
                       requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
@@ -75,10 +265,16 @@ jobs:
               }
           }
           EOF
-          cat > src/AntService.java <<'EOF'
+          cat > $J/AntService.java <<'EOF'
           package com.hussein.ant;
 
           import android.app.*;
+          import android.app.usage.UsageEvents;
+          import android.app.usage.UsageStatsManager;
+          import android.content.pm.PackageManager;
+          import android.content.pm.ResolveInfo;
+          import android.os.Handler;
+          import android.os.Looper;
           import android.content.Context;
           import android.content.Intent;
           import android.content.pm.ServiceInfo;
@@ -87,17 +283,67 @@ jobs:
           import android.os.IBinder;
           import android.util.DisplayMetrics;
           import android.view.*;
-          import java.util.Random;
+          import com.chaquo.python.PyObject;
+          import com.chaquo.python.Python;
+          import com.chaquo.python.android.AndroidPlatform;
 
           public class AntService extends Service implements Choreographer.FrameCallback {
-              private static final int WALK = 0, PAUSE = 1, RUN = 2;
-              private final Random rnd = new Random();
               private WindowManager wm;
               private WindowManager.LayoutParams lp;
               private AntView view;
-              private float x, y, heading, speed, timer, bias, phase, clock, dp;
-              private int mode = WALK, size;
+              private PyObject ant;
+              private float[] s;
+              private int size;
               private long last;
+              private final Handler handler = new Handler(Looper.getMainLooper());
+              private boolean visible = true;
+              private long since;
+              private String pkg = "", cls = "";
+
+              static boolean hasUsageAccess(Context c) {
+                  AppOpsManager ops = c.getSystemService(AppOpsManager.class);
+                  return ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,
+                          android.os.Process.myUid(), c.getPackageName()) == AppOpsManager.MODE_ALLOWED;
+              }
+
+              private final Runnable watch = new Runnable() {
+                  @Override public void run() {
+                      boolean only = getSharedPreferences("cfg", MODE_PRIVATE).getBoolean("homeOnly", false);
+                      showAnt(!only || !hasUsageAccess(AntService.this) || onHome());
+                      handler.postDelayed(this, 300);
+                  }
+              };
+
+              private boolean onHome() {
+                  long now = System.currentTimeMillis();
+                  UsageEvents events = getSystemService(UsageStatsManager.class).queryEvents(since, now);
+                  UsageEvents.Event e = new UsageEvents.Event();
+                  while (events.hasNextEvent()) {
+                      events.getNextEvent(e);
+                      if (e.getEventType() == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                          pkg = e.getPackageName();
+                          cls = String.valueOf(e.getClassName());
+                      }
+                  }
+                  since = now - 2000;
+                  ResolveInfo home = getPackageManager().resolveActivity(
+                          new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                          PackageManager.MATCH_DEFAULT_ONLY);
+                  return (home != null && pkg.equals(home.activityInfo.packageName))
+                          || cls.contains("Recents");
+              }
+
+              private void showAnt(boolean show) {
+                  if (show == visible) return;
+                  visible = show;
+                  view.setVisibility(show ? View.VISIBLE : View.GONE);
+                  if (show) {
+                      last = 0;
+                      Choreographer.getInstance().postFrameCallback(this);
+                  } else {
+                      Choreographer.getInstance().removeFrameCallback(this);
+                  }
+              }
 
               @Override public IBinder onBind(Intent i) { return null; }
 
@@ -132,13 +378,12 @@ jobs:
               }
 
               private void addAnt() {
+                  if (!Python.isStarted()) Python.start(new AndroidPlatform(this));
                   wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
                   DisplayMetrics m = getResources().getDisplayMetrics();
-                  dp = m.density;
-                  size = (int) (42 * dp);
-                  x = m.widthPixels / 2f;
-                  y = m.heightPixels / 2f;
-                  heading = rnd.nextFloat() * 6.283f;
+                  size = (int) (64 * m.density);
+                  ant = Python.getInstance().getModule("ant").callAttr(
+                          "Ant", m.widthPixels, m.heightPixels, m.density, size / 100f);
                   lp = new WindowManager.LayoutParams(size, size,
                           WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                           WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -146,74 +391,40 @@ jobs:
                                   | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                           PixelFormat.TRANSLUCENT);
                   lp.gravity = Gravity.TOP | Gravity.LEFT;
-                  lp.x = (int) (x - size / 2f);
-                  lp.y = (int) (y - size / 2f);
                   view = new AntView(this);
+                  view.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
                   view.setOnTouchListener((v, e) -> {
-                      if (e.getAction() == MotionEvent.ACTION_DOWN) flee(e.getRawX(), e.getRawY());
+                      if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                          ant.callAttr("flee", e.getRawX(), e.getRawY());
+                      }
                       return true;
                   });
+                  update(0.016f);
                   wm.addView(view, lp);
                   Choreographer.getInstance().postFrameCallback(this);
+                  since = System.currentTimeMillis() - 24 * 3600 * 1000L;
+                  handler.post(watch);
               }
 
-              private void flee(float tx, float ty) {
-                  heading = (float) (Math.atan2(y - ty, x - tx) + rnd.nextGaussian() * 0.4);
-                  mode = RUN;
-                  timer = 1.2f;
-                  speed = 320 * dp;
-              }
-
-              private void choose() {
-                  float r = rnd.nextFloat();
-                  if (mode != PAUSE && r < 0.25f) {
-                      mode = PAUSE;
-                      timer = 0.3f + rnd.nextFloat() * 1.7f;
-                  } else if (r > 0.88f) {
-                      mode = RUN;
-                      timer = 0.4f + rnd.nextFloat();
-                  } else {
-                      mode = WALK;
-                      timer = 1f + rnd.nextFloat() * 3f;
-                  }
-                  bias = (float) rnd.nextGaussian() * 0.7f;
+              private void update(float dt) {
+                  DisplayMetrics m = getResources().getDisplayMetrics();
+                  s = ant.callAttr("step", dt, m.widthPixels, m.heightPixels).toJava(float[].class);
+                  lp.x = (int) (s[0] - size / 2f);
+                  lp.y = (int) (s[1] - size / 2f);
               }
 
               @Override public void doFrame(long now) {
                   if (view == null) return;
                   float dt = last == 0 ? 0.016f : Math.min((now - last) / 1e9f, 0.05f);
                   last = now;
-                  clock += dt;
-                  timer -= dt;
-                  if (timer <= 0) choose();
-
-                  float target = mode == PAUSE ? 0 : mode == WALK ? 70 * dp : 210 * dp;
-                  speed += (target - speed) * Math.min(1f, dt * 8);
-                  if (mode != PAUSE) {
-                      heading += bias * dt + (float) (rnd.nextGaussian() * 2.2 * Math.sqrt(dt));
-                  } else if (rnd.nextFloat() < dt * 2) {
-                      heading += (float) rnd.nextGaussian() * 0.5f;
-                  }
-
-                  DisplayMetrics m = getResources().getDisplayMetrics();
-                  float w = m.widthPixels, h = m.heightPixels, edge = 30 * dp;
-                  if (x < edge || x > w - edge || y < edge || y > h - edge) {
-                      double d = Math.atan2(h / 2 - y, w / 2 - x) - heading;
-                      d = Math.atan2(Math.sin(d), Math.cos(d));
-                      heading += (float) d * Math.min(1f, dt * 4);
-                  }
-                  x = Math.max(0, Math.min(w, x + (float) Math.cos(heading) * speed * dt));
-                  y = Math.max(0, Math.min(h, y + (float) Math.sin(heading) * speed * dt));
-                  phase += speed * dt / (6 * dp);
-
-                  lp.x = (int) (x - size / 2f);
-                  lp.y = (int) (y - size / 2f);
+                  update(dt);
                   wm.updateViewLayout(view, lp);
                   view.invalidate();
                   Choreographer.getInstance().postFrameCallback(this);
               }
 
               @Override public void onDestroy() {
+                  handler.removeCallbacks(watch);
                   Choreographer.getInstance().removeFrameCallback(this);
                   if (view != null) {
                       wm.removeView(view);
@@ -224,56 +435,106 @@ jobs:
 
               private class AntView extends View {
                   private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  private final BlurMaskFilter blur = new BlurMaskFilter(2.5f, BlurMaskFilter.Blur.NORMAL);
 
                   AntView(Context c) { super(c); }
 
                   @Override protected void onDraw(Canvas c) {
-                      c.translate(getWidth() / 2f, getHeight() / 2f);
-                      c.rotate((float) Math.toDegrees(heading));
-                      float s = getWidth() / 100f;
-                      c.scale(s, s);
+                      float u = getWidth() / 100f;
+                      for (int pass = 0; pass < 2; pass++) {
+                          boolean shadow = pass == 0;
+                          c.save();
+                          c.translate(getWidth() / 2f + (shadow ? 3 * u : 0),
+                                  getHeight() / 2f + (shadow ? 5 * u : 0));
+                          c.rotate((float) Math.toDegrees(s[2]));
+                          c.scale(u, u);
+                          p.setMaskFilter(shadow ? blur : null);
+                          legs(c, shadow);
+                          antennae(c, shadow);
+                          body(c, shadow);
+                          c.restore();
+                      }
+                  }
 
-                      p.setColor(0xFF2A150A);
+                  private void line(Canvas c, float x1, float y1, float x2, float y2, float width) {
+                      p.setStrokeWidth(width);
+                      c.drawLine(x1, y1, x2, y2, p);
+                  }
+
+                  private void ink(boolean shadow, int color) {
+                      p.setShader(null);
+                      p.setStyle(Paint.Style.FILL);
                       p.setStrokeCap(Paint.Cap.ROUND);
-                      p.setStrokeWidth(2.8f);
-                      float[] base = {8, 3, -2}, knee = {8, 0, -9}, foot = {17, -1, -20};
-                      for (int i = 0; i < 3; i++) {
-                          for (int side = -1; side <= 1; side += 2) {
-                              int group = (i + (side > 0 ? 1 : 0)) % 2;
-                              float sw = (float) Math.sin(phase + group * Math.PI) * 7;
-                              float kx = base[i] + knee[i] + sw * 0.5f;
-                              c.drawLine(base[i], side * 4, kx, side * 17, p);
-                              c.drawLine(kx, side * 17, base[i] + foot[i] + sw, side * 29, p);
+                      p.setColor(shadow ? 0x50000000 : color);
+                  }
+
+                  private void legs(Canvas c, boolean shadow) {
+                      ink(shadow, 0xFF2B140A);
+                      float[] hx = {10, 4, -2};
+                      int k = 5;
+                      for (int side = -1; side <= 1; side += 2) {
+                          for (int i = 0; i < 3; i++, k += 3) {
+                              float fx = s[k], fy = s[k + 1], y0 = side * 4;
+                              float kx = (hx[i] + fx) / 2 + (i == 0 ? -2 : i == 2 ? 3 : 0);
+                              float ky = fy * 0.74f;
+                              float ax = kx + (fx - kx) * 0.72f, ay = ky + (fy - ky) * 0.9f;
+                              line(c, hx[i], y0, kx, ky, 3.2f);
+                              line(c, kx, ky, ax, ay, 2f);
+                              line(c, ax, ay, fx + (i == 0 ? 3 : -3), fy + side * s[k + 2], 1.1f);
                           }
                       }
-                      float wiggle = (float) Math.sin(clock * 11) * 4;
-                      for (int side = -1; side <= 1; side += 2) {
-                          c.drawLine(26, side * 4, 36, side * 13, p);
-                          c.drawLine(36, side * 13, 46, side * 9 + wiggle, p);
+                  }
+
+                  private void antennae(Canvas c, boolean shadow) {
+                      ink(shadow, 0xFF2B140A);
+                      for (int j = 0; j < 2; j++) {
+                          int side = j == 0 ? -1 : 1;
+                          float ex = 35, ey = side * 13;
+                          double a = side * 0.15 + s[3 + j];
+                          line(c, 27, side * 3, ex, ey, 1.8f);
+                          line(c, ex, ey, ex + 13 * (float) Math.cos(a), ey + 13 * (float) Math.sin(a), 1.2f);
+                          line(c, 29, side * 4, 34, side * 3, 1.6f);
+                          line(c, 34, side * 3, 35, side * 0.5f, 1.2f);
                       }
-                      c.drawOval(-35, -11, -10, 11, p);
-                      c.drawCircle(-8, 0, 3.5f, p);
-                      c.drawOval(-6, -6, 13, 6, p);
-                      c.drawOval(12, -8, 30, 8, p);
-                      p.setColor(0x66FFFFFF);
-                      c.drawOval(-29, -7, -20, -3, p);
-                      c.drawCircle(23, -4, 1.8f, p);
-                      c.drawCircle(23, 4, 1.8f, p);
+                  }
+
+                  private void part(Canvas c, boolean shadow, float x, float y, float rx, float ry) {
+                      ink(shadow, 0xFF2B140A);
+                      if (!shadow) {
+                          // light stays fixed on the screen while the ant rotates
+                          float a = -2.2f - s[2];
+                          p.setShader(new RadialGradient(
+                                  x + (float) Math.cos(a) * rx * 0.45f,
+                                  y + (float) Math.sin(a) * ry * 0.45f,
+                                  rx * 1.3f,
+                                  new int[]{0xFF9A6040, 0xFF3A1B0E, 0xFF0D0503},
+                                  new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                      }
+                      c.drawOval(x - rx, y - ry, x + rx, y + ry, p);
+                  }
+
+                  private void body(Canvas c, boolean shadow) {
+                      part(c, shadow, -23, 0, 14, 10.5f);
+                      part(c, shadow, -7.5f, 0, 3, 2.8f);
+                      part(c, shadow, -2, 0, 3, 3);
+                      part(c, shadow, 7, 0, 9, 5.2f);
+                      part(c, shadow, 23, 0, 8.5f, 8);
+                      if (shadow) return;
+                      ink(false, 0x40D0A080);
+                      p.setStrokeWidth(0.5f);
+                      for (int x = -30; x <= -18; x += 6) c.drawLine(x, -7, x - 1.5f, 7, p);
+                      for (int side = -1; side <= 1; side += 2) {
+                          ink(false, 0xFF030101);
+                          c.drawOval(22, side * 6 - 2.4f, 28, side * 6 + 2.4f, p);
+                          ink(false, 0xCCFFFFFF);
+                          c.drawCircle(25.5f, side * 6 - 0.8f, 0.7f, p);
+                      }
                   }
               }
           }
           EOF
-          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" > /dev/null
-          JAR=$ANDROID_HOME/platforms/android-34/android.jar
-          $BT/aapt2 link -o out/base.apk -I $JAR --manifest AndroidManifest.xml
-          javac -encoding utf-8 -source 8 -target 8 -classpath $JAR -d out/classes src/*.java
-          $BT/d8 --lib $JAR --min-api 26 --output out $(find out/classes -name '*.class')
-          (cd out && zip -j base.apk classes.dex)
-          $BT/zipalign -f 4 out/base.apk out/aligned.apk
-          keytool -genkeypair -keystore key.jks -storepass android -keypass android -alias a -keyalg RSA -validity 10000 -dname CN=ant
-          $BT/apksigner sign --ks key.jks --ks-pass pass:android --out ant.apk out/aligned.apk
+          gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: ant-apk
-          path: ant.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
