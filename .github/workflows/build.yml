@@ -1,0 +1,279 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build
+        run: |
+          mkdir -p src out/classes
+          cat > AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.hussein.ant" android:versionCode="1" android:versionName="1.0">
+            <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+            <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <application android:label="نملة">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service android:name=".AntService" android:exported="false"
+                  android:foregroundServiceType="specialUse">
+                <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                    android:value="Animated pet overlay"/>
+              </service>
+            </application>
+          </manifest>
+          EOF
+          cat > src/MainActivity.java <<'EOF'
+          package com.hussein.ant;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.view.Gravity;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+
+          public class MainActivity extends Activity {
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  l.setGravity(Gravity.CENTER);
+                  Button start = new Button(this);
+                  start.setText("تشغيل النملة");
+                  start.setOnClickListener(v -> {
+                      if (!Settings.canDrawOverlays(this)) {
+                          startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                  Uri.parse("package:" + getPackageName())));
+                      } else {
+                          startForegroundService(new Intent(this, AntService.class));
+                      }
+                  });
+                  Button stop = new Button(this);
+                  stop.setText("إيقاف");
+                  stop.setOnClickListener(v -> stopService(new Intent(this, AntService.class)));
+                  l.addView(start);
+                  l.addView(stop);
+                  setContentView(l);
+                  if (Build.VERSION.SDK_INT >= 33) {
+                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+                  }
+              }
+          }
+          EOF
+          cat > src/AntService.java <<'EOF'
+          package com.hussein.ant;
+
+          import android.app.*;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.ServiceInfo;
+          import android.graphics.*;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.util.DisplayMetrics;
+          import android.view.*;
+          import java.util.Random;
+
+          public class AntService extends Service implements Choreographer.FrameCallback {
+              private static final int WALK = 0, PAUSE = 1, RUN = 2;
+              private final Random rnd = new Random();
+              private WindowManager wm;
+              private WindowManager.LayoutParams lp;
+              private AntView view;
+              private float x, y, heading, speed, timer, bias, phase, clock, dp;
+              private int mode = WALK, size;
+              private long last;
+
+              @Override public IBinder onBind(Intent i) { return null; }
+
+              @Override public int onStartCommand(Intent i, int flags, int id) {
+                  notifyForeground();
+                  if (i != null && "stop".equals(i.getAction())) {
+                      stopSelf();
+                      return START_NOT_STICKY;
+                  }
+                  if (view == null) addAnt();
+                  return START_STICKY;
+              }
+
+              private void notifyForeground() {
+                  NotificationManager nm = getSystemService(NotificationManager.class);
+                  nm.createNotificationChannel(new NotificationChannel(
+                          "ant", "Ant", NotificationManager.IMPORTANCE_LOW));
+                  PendingIntent stop = PendingIntent.getService(this, 0,
+                          new Intent(this, AntService.class).setAction("stop"),
+                          PendingIntent.FLAG_IMMUTABLE);
+                  Notification n = new Notification.Builder(this, "ant")
+                          .setSmallIcon(android.R.drawable.ic_menu_view)
+                          .setContentTitle("النملة تتجول")
+                          .setContentText("اضغط لإيقافها")
+                          .setContentIntent(stop)
+                          .build();
+                  if (Build.VERSION.SDK_INT >= 34) {
+                      startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                  } else {
+                      startForeground(1, n);
+                  }
+              }
+
+              private void addAnt() {
+                  wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+                  DisplayMetrics m = getResources().getDisplayMetrics();
+                  dp = m.density;
+                  size = (int) (42 * dp);
+                  x = m.widthPixels / 2f;
+                  y = m.heightPixels / 2f;
+                  heading = rnd.nextFloat() * 6.283f;
+                  lp = new WindowManager.LayoutParams(size, size,
+                          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                          PixelFormat.TRANSLUCENT);
+                  lp.gravity = Gravity.TOP | Gravity.LEFT;
+                  lp.x = (int) (x - size / 2f);
+                  lp.y = (int) (y - size / 2f);
+                  view = new AntView(this);
+                  view.setOnTouchListener((v, e) -> {
+                      if (e.getAction() == MotionEvent.ACTION_DOWN) flee(e.getRawX(), e.getRawY());
+                      return true;
+                  });
+                  wm.addView(view, lp);
+                  Choreographer.getInstance().postFrameCallback(this);
+              }
+
+              private void flee(float tx, float ty) {
+                  heading = (float) (Math.atan2(y - ty, x - tx) + rnd.nextGaussian() * 0.4);
+                  mode = RUN;
+                  timer = 1.2f;
+                  speed = 320 * dp;
+              }
+
+              private void choose() {
+                  float r = rnd.nextFloat();
+                  if (mode != PAUSE && r < 0.25f) {
+                      mode = PAUSE;
+                      timer = 0.3f + rnd.nextFloat() * 1.7f;
+                  } else if (r > 0.88f) {
+                      mode = RUN;
+                      timer = 0.4f + rnd.nextFloat();
+                  } else {
+                      mode = WALK;
+                      timer = 1f + rnd.nextFloat() * 3f;
+                  }
+                  bias = (float) rnd.nextGaussian() * 0.7f;
+              }
+
+              @Override public void doFrame(long now) {
+                  if (view == null) return;
+                  float dt = last == 0 ? 0.016f : Math.min((now - last) / 1e9f, 0.05f);
+                  last = now;
+                  clock += dt;
+                  timer -= dt;
+                  if (timer <= 0) choose();
+
+                  float target = mode == PAUSE ? 0 : mode == WALK ? 70 * dp : 210 * dp;
+                  speed += (target - speed) * Math.min(1f, dt * 8);
+                  if (mode != PAUSE) {
+                      heading += bias * dt + (float) (rnd.nextGaussian() * 2.2 * Math.sqrt(dt));
+                  } else if (rnd.nextFloat() < dt * 2) {
+                      heading += (float) rnd.nextGaussian() * 0.5f;
+                  }
+
+                  DisplayMetrics m = getResources().getDisplayMetrics();
+                  float w = m.widthPixels, h = m.heightPixels, edge = 30 * dp;
+                  if (x < edge || x > w - edge || y < edge || y > h - edge) {
+                      double d = Math.atan2(h / 2 - y, w / 2 - x) - heading;
+                      d = Math.atan2(Math.sin(d), Math.cos(d));
+                      heading += (float) d * Math.min(1f, dt * 4);
+                  }
+                  x = Math.max(0, Math.min(w, x + (float) Math.cos(heading) * speed * dt));
+                  y = Math.max(0, Math.min(h, y + (float) Math.sin(heading) * speed * dt));
+                  phase += speed * dt / (6 * dp);
+
+                  lp.x = (int) (x - size / 2f);
+                  lp.y = (int) (y - size / 2f);
+                  wm.updateViewLayout(view, lp);
+                  view.invalidate();
+                  Choreographer.getInstance().postFrameCallback(this);
+              }
+
+              @Override public void onDestroy() {
+                  Choreographer.getInstance().removeFrameCallback(this);
+                  if (view != null) {
+                      wm.removeView(view);
+                      view = null;
+                  }
+                  super.onDestroy();
+              }
+
+              private class AntView extends View {
+                  private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+                  AntView(Context c) { super(c); }
+
+                  @Override protected void onDraw(Canvas c) {
+                      c.translate(getWidth() / 2f, getHeight() / 2f);
+                      c.rotate((float) Math.toDegrees(heading));
+                      float s = getWidth() / 100f;
+                      c.scale(s, s);
+
+                      p.setColor(0xFF2A150A);
+                      p.setStrokeCap(Paint.Cap.ROUND);
+                      p.setStrokeWidth(2.8f);
+                      float[] base = {8, 3, -2}, knee = {8, 0, -9}, foot = {17, -1, -20};
+                      for (int i = 0; i < 3; i++) {
+                          for (int side = -1; side <= 1; side += 2) {
+                              int group = (i + (side > 0 ? 1 : 0)) % 2;
+                              float sw = (float) Math.sin(phase + group * Math.PI) * 7;
+                              float kx = base[i] + knee[i] + sw * 0.5f;
+                              c.drawLine(base[i], side * 4, kx, side * 17, p);
+                              c.drawLine(kx, side * 17, base[i] + foot[i] + sw, side * 29, p);
+                          }
+                      }
+                      float wiggle = (float) Math.sin(clock * 11) * 4;
+                      for (int side = -1; side <= 1; side += 2) {
+                          c.drawLine(26, side * 4, 36, side * 13, p);
+                          c.drawLine(36, side * 13, 46, side * 9 + wiggle, p);
+                      }
+                      c.drawOval(-35, -11, -10, 11, p);
+                      c.drawCircle(-8, 0, 3.5f, p);
+                      c.drawOval(-6, -6, 13, 6, p);
+                      c.drawOval(12, -8, 30, 8, p);
+                      p.setColor(0x66FFFFFF);
+                      c.drawOval(-29, -7, -20, -3, p);
+                      c.drawCircle(23, -4, 1.8f, p);
+                      c.drawCircle(23, 4, 1.8f, p);
+                  }
+              }
+          }
+          EOF
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" > /dev/null
+          JAR=$ANDROID_HOME/platforms/android-34/android.jar
+          $BT/aapt2 link -o out/base.apk -I $JAR --manifest AndroidManifest.xml
+          javac -encoding utf-8 -source 8 -target 8 -classpath $JAR -d out/classes src/*.java
+          $BT/d8 --lib $JAR --min-api 26 --output out $(find out/classes -name '*.class')
+          (cd out && zip -j base.apk classes.dex)
+          $BT/zipalign -f 4 out/base.apk out/aligned.apk
+          keytool -genkeypair -keystore key.jks -storepass android -keypass android -alias a -keyalg RSA -validity 10000 -dname CN=ant
+          $BT/apksigner sign --ks key.jks --ks-pass pass:android --out ant.apk out/aligned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ant-apk
+          path: ant.apk
