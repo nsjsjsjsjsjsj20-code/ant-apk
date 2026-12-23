@@ -45,8 +45,8 @@ jobs:
                   applicationId 'com.hussein.ant'
                   minSdk 26
                   targetSdk 34
-                  versionCode 11
-                  versionName '11.0'
+                  versionCode 14
+                  versionName '14.0'
                   ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
               }
               compileOptions {
@@ -114,7 +114,11 @@ jobs:
                      (40, .8, .8, 1.2, 80, 36, .35, 0), (14, .3, .4, 2.5, 90, 34, 0, 1),
                      (60, 2.0, .4, .6, 58, 36, 0, 0), (90, 3.5, 1.5, .8, 30, 34, .5, 0),
                      (55, .9, .3, 2.0, 92, 36, 0, 0), (60, 1.2, .35, 1.5, 76, 36, 0, 0),
-                     (35, .8, .3, 2.0, 72, 34, 0, 0)]   # Rhagodes caucasicus
+                     (35, .8, .3, 2.0, 72, 34, 0, 0),
+                     (30, .25, .05, 1.0, 64, 40, 0, 0), (55, 1.4, .5, 1.2, 60, 36, .12, 0),
+                     (34, 1.2, .35, 1.0, 38, 34, 0, 0)]
+          DUTY = [0.58, 0.65, 0.55, 0.42, 0.62, 0.55, 0.78, 0.75, 0.45, 0.65, 0.72, 0.45, 0.45, 0.55, 0.68, 0.78, 0.6, 0.5, 0.72, 0.68, 0.72, 0.65, 0.62, 0.6]
+          STRIDE = [1, 1, 0.9, 1.4, 1, 0.9, 0.8, 1.3, 1.3, 0.65, 0.75, 1.2, 1.2, 1, 1, 0.9, 1, 0.7, 0.85, 0.9, 0.85, 0.8, 1, 0.8]   # Rhagodes caucasicus
 
 
           # hp, bite damage, temper, nestmates an ant needs before attacking
@@ -123,8 +127,8 @@ jobs:
                    (80, 1, 'shy', 0), (110, 9, 'defender', 0), (110, 13, 'hunter', 0), (85, 11, 'hunter', 0),
                    (100, 12, 'hunter', 0), (45, 4, 'shy', 0), (70, 10, 'hunter', 0),
                    (50, 8, 'hunter', 0), (8, 1, 'shy', 0), (150, 15, 'hunter', 0),
-                   (100, 11, 'hunter', 0), (80, 9, 'defender', 0)]
-          LEGS = [6] * 5 + [8] * 3 + [6] * 6 + [6, 4, 6, 6, 8, 8, 8]
+                   (100, 11, 'hunter', 0), (80, 9, 'defender', 0), (70, 4, 'defender', 0), (40, 3, 'defender', 0), (18, 1, 'shy', 0)]
+          LEGS = [6] * 5 + [8] * 3 + [6] * 6 + [6, 4, 6, 6, 8, 8, 8, 6, 6, 6]
 
 
           def wrap(a):
@@ -148,6 +152,10 @@ jobs:
                   self.hd = random.uniform(0, TAU)
                   self.aim = self.target = self.foe = self.carry = None
                   self.turn = 1
+                  self.grip = self.held = self.work = 0
+                  self.limb = 0.0
+                  self.boost, self.spin, self.clock = 1.0, 0.0, random.random() * 9
+                  self.trip = random.uniform(4, 9)
                   self.hp = self.maxhp = STATS[k][0]
                   self.lost = 0
                   self.dead = self.gone = self.entering = False
@@ -169,11 +177,19 @@ jobs:
                       self.pause = 0
                   elif self.pause <= 0 and random.random() < self.pchance * dt:
                       self.pause = random.uniform(.5, 1.5) * self.ptime
-                  c, s = math.cos(self.hd), math.sin(self.hd)
+                  back = -1 if self.k == 21 and not self.target else 1  # dung beetle rolls backwards
+                  c, s = back * math.cos(self.hd), back * math.sin(self.hd)
+                  self.clock += dt
                   wall = (self.x <= m and c < 0) or (self.x >= w - m and c > 0) \
                       or (self.y <= m and s < 0) or (self.y >= h - m and s > 0)
                   if wall and self.aim is None:
-                      self.face(self.toward(w / 2, h / 2) + random.gauss(0, .5))
+                      if self.k in (8, 18, 19, 20):  # thigmotaxis: follow the wall
+                          if self.x <= m or self.x >= w - m:
+                              self.face(math.pi / 2 if s >= 0 else -math.pi / 2)
+                          else:
+                              self.face(0 if c >= 0 else math.pi)
+                      else:
+                          self.face(self.toward(w / 2, h / 2) + random.gauss(0, .5) + (math.pi if back < 0 else 0))
                   self.noise += -3 * self.noise * dt + self.wander * math.sqrt(dt) * random.gauss(0, 1)
                   om = self.noise if self.pause <= 0 else 0.0
                   if self.aim is not None:
@@ -183,8 +199,8 @@ jobs:
                       om = max(-self.lim, min(self.lim, 5 * diff))
                       if abs(diff) < .15:
                           self.aim = None
-                  hurt = max(.35, 1 - .13 * bin(self.lost).count('1'))
-                  self.v += ((0 if self.pause > 0 else self.speed * hurt) - self.v) * min(1, 8 * dt)
+                  hurt = max(.35, 1 - .13 * bin(self.lost).count('1')) * max(.25, 1 - .2 * self.grip)
+                  self.v += ((0 if self.pause > 0 or self.spin > 0 else back * self.speed * hurt * self.boost) - self.v) * min(1, 8 * dt)
                   self.air = 0.0
                   if self.jump and self.leap <= 0 and random.random() < self.jump * dt:
                       self.leap = .16
@@ -195,10 +211,15 @@ jobs:
                   if self.shake > 0:
                       self.shake -= dt
                       self.air = .3 * abs(math.sin(self.shake * 40))
+                  if self.spin > 0:  # orientation dance on top of the ball
+                      self.spin -= dt
+                      om = 5.0
+                  if self.k == 15 and self.boost < 1:  # mantis rocks like a leaf while stalking
+                      om += 1.4 * math.sin(self.clock * 5)
                   self.hd += om * dt
                   self.x += math.cos(self.hd) * self.v * dt
                   self.y += math.sin(self.hd) * self.v * dt
-                  self.phase = (self.phase + self.v * dt / (28 * self.unit) + abs(om) * dt * .08) % 1
+                  self.phase = (self.phase + self.v * dt * DUTY[self.k] / (14 * STRIDE[self.k] * self.unit) + abs(om) * dt * .08) % 1
 
               def bump(self, away):
                   if self.cool <= 0 and not self.target and not self.carry:
@@ -233,6 +254,7 @@ jobs:
                   self.make, self.respawn, self.born = (dp, speed, scale), respawn, []
                   self.pieces = []
                   self.think = 0.0
+                  self.ph = {}
                   self.ants = []
                   for k, n in enumerate(str(counts).split(",")):
                       for _ in range(int(n)):
@@ -251,6 +273,98 @@ jobs:
                   a.entering = True
                   self.ants.append(a)
 
+              def add(self, k, x, y):
+                  a = Ant(k, *self.make)
+                  a.x, a.y = x, y
+                  self.ants.append(a)
+
+              def nest(self, a, w, h):
+                  fx, fy = [(0, .5), (1, .5), (.5, 0), (.5, 1), (0, .15)][a.k]
+                  return min(max(fx * w, a.r), w - a.r), min(max(fy * h, a.r), h - a.r)
+
+              def cell(self, k, x, y):
+                  return k, int(x // (24 * self.dp)), int(y // (24 * self.dp))
+
+              def social(self, a, live, w, h):
+                  dp = self.dp
+                  if a.k < 5 and a.k != 3:  # trail pheromone; Cataglyphis uses none
+                      nx, ny = self.nest(a, w, h)
+                      best, way = .1, None
+                      for off in (-.7, 0, .7):  # left and right antenna sampling
+                          x, y = a.x + math.cos(a.hd + off) * 30 * dp, a.y + math.sin(a.hd + off) * 30 * dp
+                          v = self.ph.get(self.cell(a.k, x, y), 0)
+                          if math.hypot(x - nx, y - ny) > math.hypot(a.x - nx, a.y - ny):
+                              v *= 1.5
+                          if v > best:
+                              best, way = v, a.hd + off
+                      if way is not None and random.random() < .85:
+                          a.face(way)
+                  elif a.k in (8, 14):
+                      near = [b for b in live if b is not a and b.k == a.k and dist(a, b) < 150 * dp]
+                      if near and a.k == 14:  # locust marching: align with neighbours
+                          a.face(math.atan2(sum(math.sin(b.hd) for b in near), sum(math.cos(b.hd) for b in near)))
+                      elif near and random.random() < .15:  # cockroach aggregation
+                          a.face(a.toward(sum(b.x for b in near) / len(near), sum(b.y for b in near) / len(near)))
+
+              def habit(self, a, live, w, h):
+                  dp, k = self.dp, a.k
+                  a.boost = 1.0
+                  others = [b for b in live if b.k != k and dist(a, b) < 200 * dp]
+                  o = min(others, key=lambda b: dist(a, b), default=None)
+                  d = dist(a, o) if o else 1e9
+                  big = o is not None and o.maxhp > a.maxhp * 1.2 and d < 110 * dp
+                  away = a.toward(o.x, o.y) + math.pi if o else 0
+                  if k == 1 and not a.target:  # tandem running
+                      lead = next((b for b in live if b is not a and b.k == 1 and b.v > 0 and b.hd != a.hd
+                                   and 25 * dp < dist(a, b) < 90 * dp), None)
+                      if lead and id(a) > id(lead):
+                          a.face(a.toward(lead.x, lead.y))
+                  elif k == 3:  # path integration: wander, then sprint straight home
+                      a.trip -= .25
+                      if a.trip < 0 and not a.carry:
+                          nx, ny = self.nest(a, w, h)
+                          a.face(a.toward(nx, ny))
+                          a.boost, a.pause = 1.4, 0
+                          if math.hypot(a.x - nx, a.y - ny) < a.r * 2:
+                              a.trip = random.uniform(4, 9)
+                  elif k == 5 and a.target:  # jumping spider: turn, stalk, pounce
+                      gap = dist(a, a.target)
+                      a.boost = .35
+                      if gap < a.r + a.target.r + 70 * dp and random.random() < .4:
+                          a.face(a.toward(a.target.x, a.target.y))
+                          a.leap = .16
+                  elif k in (6, 7) and o and d < 120 * dp:
+                      a.face(a.toward(o.x, o.y))
+                      a.pause = .3
+                      if k == 7 and d < 80 * dp:
+                          a.shake = 1.0  # cellar spider whirls in its web stance
+                  elif k in (8, 14, 17, 22, 23) and big:  # escape
+                      a.face(away + random.gauss(0, .3))
+                      a.boost, a.pause = 1.7, 0
+                      if k in (14, 17, 22):
+                          a.leap = .16
+                  elif k in (18, 19, 20) and big:  # scorpion holds its ground, sting forward
+                      a.face(a.toward(o.x, o.y))
+                      a.pause = .4
+                  elif k in (11, 12, 13) and random.random() < (.3 if k < 13 else .12):
+                      a.face(a.hd + random.choice((-1.3, 1.3)))  # camel spider zigzag
+                  elif k == 15 and a.target:
+                      a.boost = .25 if dist(a, a.target) > a.r + a.target.r + 25 * dp else 2.0
+                  elif k == 9 and random.random() < .1:
+                      a.face(-math.pi / 2 + random.gauss(0, .3))  # ladybirds climb upward
+                  elif k in (10, 22):  # males duel
+                      rival = next((b for b in live if b is not a and b.k == k and dist(a, b) < 100 * dp), None)
+                      if rival and not a.foe and random.random() < .04:
+                          a.foe = rival
+                  elif k == 21 and not a.target and random.random() < .04:
+                      a.spin, a.noise = 1.3, 0.0
+                  elif k == 23 and not a.foe and random.random() < .2:
+                      mates = [b for b in live if b is not a and b.k == 23]
+                      if mates:
+                          m = min(mates, key=lambda b: dist(a, b))
+                          if dist(a, m) > 70 * dp:
+                              a.face(a.toward(m.x, m.y))
+
               def decide(self, live, w, h):
                   dp = self.dp
                   for a in live:
@@ -259,9 +373,14 @@ jobs:
                       if a.foe and (a.foe.dead or a.foe.gone or dist(a, a.foe) > 200 * dp):
                           a.foe = None
                       if a.carry:  # drag the trophy to the nearest side
-                          a.face(math.pi if a.x < w / 2 else 0)
+                          a.face(a.toward(*self.nest(a, w, h)))
                           continue
+                      if not a.foe:
+                          self.social(a, live, w, h)
                       if temper == 'ant':
+                          if a.foe:
+                              a.target = a.foe
+                              continue
                           seen = [b for b in self.ants if b.k != a.k and (b.k > 4 or self.war) and dist(a, b) < 220 * dp]
                           if not seen:
                               continue
@@ -292,16 +411,25 @@ jobs:
                   if not b or b.gone:
                       return
                   angle = a.toward(b.x, b.y)
-                  a.face(angle)
+                  if a.k < 5 and dist(a, b) > a.r + b.r + 20 * self.dp:  # surround the prey
+                      q = id(a) // 16 % 7 * TAU / 7
+                      a.face(a.toward(b.x + math.cos(q) * b.r, b.y + math.sin(q) * b.r))
+                  else:
+                      a.face(angle)
                   if dist(a, b) - a.r - b.r < 8 * self.dp:
-                      a.v *= .3
+                      a.v *= .15
+                      b.held += 1
                       if a.wait <= 0 and abs(wrap(angle - a.hd)) < .7:
-                          a.wait, a.bite = random.uniform(.4, .8), .35
+                          a.wait, a.bite = random.uniform(1.6, 2.8), .8
                           self.hit(a, b)
 
               def hit(self, a, b):
                   if b.dead:
                       if STATS[a.k][2] == 'ant' and not a.carry:
+                          b.work += 1
+                          if b.work < max(4, b.maxhp // 10):
+                              return
+                          b.work = 0
                           part = b.cut(False)
                           if part is not None:
                               a.carry = Piece(b, part, a)
@@ -310,7 +438,12 @@ jobs:
                       return
                   b.hp -= STATS[a.k][1]
                   b.shake, b.foe = .25, a
-                  if random.random() < .18:
+                  if STATS[b.k][2] == 'ant' or b.k == 16:  # alarm pheromone
+                      for c in self.ants:
+                          if c.k == b.k and not c.dead and not c.foe and dist(b, c) < 140 * self.dp:
+                              c.foe = a
+                  if b.hp < b.maxhp * .5 and b.limb <= 0 and random.random() < .12:
+                      b.limb = 8.0
                       part = b.cut(True)
                       if part is not None:
                           self.pieces.append(Piece(b, part))
@@ -326,30 +459,41 @@ jobs:
                       if e[0] <= 0:
                           self.spawn(e[1], w, h)
                   self.born = [e for e in self.born if e[0] > 0]
+                  for a in self.ants:
+                      a.grip, a.held = a.held, 0
+                      a.limb -= dt
                   live = [a for a in self.ants if not a.dead]
                   self.think -= dt
                   if self.fight and self.think <= 0:
                       self.think = .25
+                      self.ph = {c: v * .97 for c, v in self.ph.items() if v > .05}
                       self.decide(live, w, h)
+                      for a in live:
+                          self.habit(a, live, w, h)
                   for a in live:
                       if not a.dead:
                           a.move(dt, w, h)
                           self.act(a, dt)
                   live = [a for a in live if not a.dead]
-                  for _ in range(3):
-                      for i, a in enumerate(live):
-                          for b in live[i + 1:]:
+                  for _ in range(4):
+                      for i, a in enumerate(self.ants):
+                          for b in self.ants[i + 1:]:
                               dx, dy, need = b.x - a.x, b.y - a.y, a.r + b.r
                               if abs(dx) < need and abs(dy) < need:
                                   d = math.hypot(dx, dy)
                                   if d < need:
                                       angle = math.atan2(dy, dx)
-                                      push = (need - d) / 2
-                                      px, py = math.cos(angle) * push, math.sin(angle) * push
-                                      a.x, a.y, b.x, b.y = a.x - px, a.y - py, b.x + px, b.y + py
-                                      a.bump(angle + math.pi)
-                                      b.bump(angle)
-                      for a in live:
+                                      share = b.r * b.r / (a.r * a.r + b.r * b.r)
+                                      sa = 0 if a.dead else (1 if b.dead else share)
+                                      sb = 0 if b.dead else (1 if a.dead else 1 - share)
+                                      px, py = math.cos(angle) * (need - d), math.sin(angle) * (need - d)
+                                      a.x, a.y = a.x - px * sa, a.y - py * sa
+                                      b.x, b.y = b.x + px * sb, b.y + py * sb
+                                      if not a.dead:
+                                          a.bump(angle + math.pi)
+                                      if not b.dead:
+                                          b.bump(angle)
+                      for a in self.ants:
                           if a.entering:
                               a.entering = not (a.r <= a.x <= w - a.r and a.r <= a.y <= h - a.r)
                           else:
@@ -358,7 +502,7 @@ jobs:
                   for a in self.ants:
                       if a.dead:
                           a.age += dt
-                          a.gone = a.age > (20 if a.k < 5 else 45)
+                          a.gone = a.age > (60 if a.k < 5 else 90)
                   self.ants = [a for a in self.ants if not a.gone]
                   kept = []
                   for p in self.pieces:
@@ -369,7 +513,11 @@ jobs:
                       if c:
                           p.x = c.x + math.cos(c.hd) * c.r * 1.3
                           p.y = c.y + math.sin(c.hd) * c.r * 1.3
-                          if c.x <= c.r + 4 or c.x >= w - c.r - 4:
+                          if c.k != 3:
+                              key = self.cell(c.k, c.x, c.y)
+                              self.ph[key] = min(5, self.ph.get(key, 0) + 4 * dt)
+                          nx, ny = self.nest(c, w, h)
+                          if math.hypot(c.x - nx, c.y - ny) < c.r + 12 * self.dp:
                               c.carry = None
                               continue
                       else:
@@ -378,7 +526,7 @@ jobs:
                           kept.append(p)
                   self.pieces = kept[-60:]
                   out = []
-                  for a in self.ants:
+                  for a in sorted(self.ants, key=lambda o: not o.dead):
                       out += [a.k, a.x, a.y, a.hd, a.phase, a.air, a.lost, a.bite, 1 if a.dead else 0]
                   for p in self.pieces:
                       out += [100 + p.k, p.x, p.y, p.hd, p.part, 0, 0, 0, 0]
@@ -387,6 +535,18 @@ jobs:
           cat > $J/MainActivity.kt <<'EOF'
           package com.hussein.ant
 
+          import androidx.compose.ui.viewinterop.AndroidView
+          import androidx.compose.foundation.Image
+          import androidx.compose.foundation.lazy.LazyRow
+          import androidx.compose.foundation.gestures.detectVerticalDragGestures
+          import androidx.compose.ui.input.pointer.pointerInput
+          import androidx.compose.ui.input.pointer.positionChange
+          import androidx.compose.ui.layout.onGloballyPositioned
+          import androidx.compose.ui.layout.positionInRoot
+          import androidx.compose.ui.graphics.asImageBitmap
+          import androidx.compose.ui.unit.IntOffset
+          import androidx.compose.ui.AbsoluteAlignment
+          import androidx.compose.foundation.layout.absoluteOffset
           import android.content.Context
           import android.content.Intent
           import android.net.Uri
@@ -451,9 +611,11 @@ jobs:
               Species("الذبابة المنزلية", "Musca domestica", "سريعة ومتقلبة", 0xFF2A2824, 0xFF3A3834, 0xFF4E4A42),
               Species("العقرب الأسود غليظ الذنب", "Androctonus crassicauda", "ثقيل وشديد", 0xFF2A241A, 0xFF181410, 0xFF2A241A, true),
               Species("عقرب سولسي", "Hottentotta saulcyi", "متحفز", 0xFF5A4C28, 0xFFB89850, 0xFF5A4C28, true),
-              Species("عقرب هيميسكوربيوس", "Hemiscorpius lepturus", "مسطح طويل الذيل", 0xFFC09848, 0xFF8A6A30, 0xFFC09848, true))
+              Species("عقرب هيميسكوربيوس", "Hemiscorpius lepturus", "مسطح طويل الذيل", 0xFFC09848, 0xFF8A6A30, 0xFFC09848, true),
+              Species("الجعل المقدس", "Scarabaeus sacer", "يدحرج كرته إلى الخلف", 0xFF1F1C1A, 0xFF24201C, 0xFF1F1C1A),
+              Species("صرصور الحقل", "Gryllus bimaculatus", "قافز · الذكور تتبارز", 0xFF100C0A, 0xFF17120E, 0xFF1A140E),
+              Species("البقة الحمراء", "Pyrrhocoris apterus", "تعيش في تجمعات", 0xFF140E0C, 0xFFB02016, 0xFFC4261A))
 
-          private val groups = listOf((0..4).toList(), listOf(8, 9, 10, 14, 15, 16, 17), listOf(5, 6, 7, 11, 12, 13, 18, 19, 20))
 
           private const val ART = "مفصليات الأرجل · Arthropoda"
           private const val INS = "$ART/سداسيات الأرجل · Hexapoda/الحشرات · Insecta"
@@ -471,7 +633,9 @@ jobs:
               "$SOL/Galeodidae", "$SOL/Galeodidae", "$SOL/Rhagodidae",
               "$INS/مستقيمات الأجنحة · Orthoptera/Acrididae", "$INS/السراعيف · Mantodea/Mantidae",
               "$HYM/Vespidae", "$INS/ذوات الجناحين · Diptera/Muscidae",
-              "$SCO/Buthidae", "$SCO/Buthidae", "$SCO/Hemiscorpiidae")
+              "$SCO/Buthidae", "$SCO/Buthidae", "$SCO/Hemiscorpiidae",
+              "$COL/Scarabaeidae", "$INS/مستقيمات الأجنحة · Orthoptera/Gryllidae",
+              "$INS/نصفيات الأجنحة · Hemiptera/Pyrrhocoridae")
 
           private class Node(val depth: Int, val key: String, val label: String, val id: Int)
 
@@ -509,6 +673,92 @@ jobs:
                   }
               }
 
+              override fun onStart() {
+                  super.onStart()
+                  stopService(Intent(this, AntService::class.java))
+              }
+
+              override fun onStop() {
+                  super.onStop()
+                  val n = getSharedPreferences("cfg", Context.MODE_PRIVATE).getString("counts", "3,0,0,0,0")!!
+                  if (!isChangingConfigurations && Settings.canDrawOverlays(this) && n.split(",").any { it != "0" })
+                      startForegroundService(Intent(this, AntService::class.java))
+              }
+
+              @Composable
+              @OptIn(ExperimentalMaterial3Api::class)
+              private fun Terrarium(mod: Modifier, counts: MutableList<Int>) {
+                  val ground = remember { AntService.Ground(this) }
+                  val px = (64 * resources.displayMetrics.density).toInt()
+                  val icons = remember { species.indices.map { ground.thumb(it, px).asImageBitmap() } }
+                  var drag by remember { mutableStateOf<Offset?>(null) }
+                  var which by remember { mutableIntStateOf(0) }
+                  var root by remember { mutableStateOf(Offset.Zero) }
+                  var area by remember { mutableStateOf(Offset.Zero) }
+                  fun store() {
+                      getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
+                          .putString("counts", counts.joinToString(",")).apply()
+                  }
+                  Box(mod.onGloballyPositioned { root = it.positionInRoot() }) {
+                      Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                          Text("اسحب حشرة إلى الأسفل وأفلتها على الأرضية", color = Muted)
+                          var order by remember { mutableStateOf<String?>(null) }
+                          val shown = species.indices.filter { order == null || taxa[it].split("/")[3] == order }
+                          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                              val orders = listOf<String?>(null) + taxa.map { it.split("/")[3] }.distinct()
+                              items(orders.size) { n ->
+                                  FilterChip(selected = order == orders[n], onClick = { order = orders[n] },
+                                      label = { Text(orders[n] ?: "الكل") })
+                              }
+                          }
+                          LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                              items(shown.size, key = { shown[it] }) { n ->
+                        val i = shown[n]
+                                  var at by remember { mutableStateOf(Offset.Zero) }
+                                  Column(Modifier.width(84.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFD2BC90))
+                                      .onGloballyPositioned { at = it.positionInRoot() }
+                                      .pointerInput(i) {
+                                          detectVerticalDragGestures(
+                                              onDragStart = { which = i; drag = at + it },
+                                              onDragCancel = { drag = null },
+                                              onDragEnd = {
+                                                  val p = drag?.minus(area)
+                                                  if (p != null && p.x >= 0 && p.y >= 0 && p.x < ground.width &&
+                                                      p.y < ground.height && counts[i] < 20 && counts.sum() < 100) {
+                                                      ground.drop(i, p.x, p.y)
+                                                      counts[i] = counts[i] + 1
+                                                      store()
+                                                      AntService.keep(this@MainActivity)
+                                                  }
+                                                  drag = null
+                                              }) { ch, _ -> drag = drag?.plus(ch.positionChange()); ch.consume() }
+                                      }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                      Image(icons[i], null, Modifier.size(64.dp))
+                                      Text(species[i].name, color = Ink, fontSize = 10.sp, maxLines = 1)
+                            Text(taxa[i].split("/")[4].substringAfter("· "), color = Ink, fontSize = 8.sp, maxLines = 1)
+                                  }
+                              }
+                          }
+                          AndroidView({ ground }, Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                              .onGloballyPositioned { area = it.positionInRoot() })
+                          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                              OutlinedButton(onClick = { counts.indices.forEach { counts[it] = 0 }; store() }) {
+                                  Text("تفريغ الأرضية")
+                              }
+                              if (!Settings.canDrawOverlays(this@MainActivity)) Button(onClick = {
+                                  startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                      Uri.parse("package:$packageName")))
+                              }) { Text("السماح بالظهور خارج التطبيق") }
+                          }
+                      }
+                      drag?.let { d ->
+                          Image(icons[which], null, Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset {
+                              IntOffset((d.x - root.x - px / 2).toInt(), (d.y - root.y - px / 2).toInt())
+                          }.size(64.dp))
+                      }
+                  }
+              }
+
               @Composable
               @OptIn(ExperimentalMaterial3Api::class)
               private fun App() {
@@ -520,7 +770,6 @@ jobs:
                       }
                   }
                   var tab by remember { mutableIntStateOf(0) }
-              var group by remember { mutableIntStateOf(0) }
               val open = remember { mutableStateListOf("/$ART") }
                   fun save() = prefs.edit().putString("counts", counts.joinToString(",")).apply()
                   fun start() {
@@ -537,12 +786,6 @@ jobs:
 
                   Scaffold(
                       containerColor = Ink,
-                      floatingActionButton = {
-                          if (tab == 0) ExtendedFloatingActionButton(
-                              onClick = { start() }, containerColor = Lime, contentColor = Color(0xFF1B2100),
-                              icon = { Icon(Icons.Filled.PlayArrow, null) },
-                              text = { Text("إطلاق المستعمرة", fontWeight = FontWeight.Bold) })
-                      },
                       bottomBar = {
                           NavigationBar(containerColor = Panel) {
                               listOf("المستعمرة" to Icons.Filled.Home, "التصنيف" to Icons.Filled.Menu,
@@ -553,7 +796,8 @@ jobs:
                           }
                       }
                   ) { pad ->
-                      LazyColumn(Modifier.fillMaxSize().padding(pad),
+                      if (tab == 0) Terrarium(Modifier.fillMaxSize().padding(pad), counts)
+                      else LazyColumn(Modifier.fillMaxSize().padding(pad),
                           contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
                           verticalArrangement = Arrangement.spacedBy(12.dp)) {
                           item {
@@ -561,48 +805,6 @@ jobs:
                                   fontSize = 34.sp, fontWeight = FontWeight.Black)
                           }
                           when (tab) {
-                              0 -> {
-                                  item {
-                                      Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
-                                          .background(Brush.linearGradient(listOf(Color(0xFF34461F), Panel)))
-                                          .padding(24.dp)) {
-                                          Text("${counts.sum()}", fontSize = 72.sp, lineHeight = 76.sp,
-                                              fontWeight = FontWeight.Black, color = Lime)
-                                          Text("كائن جاهز للانطلاق", color = Muted)
-                                          Spacer(Modifier.height(16.dp))
-                                          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                              FilledTonalButton(onClick = {
-                                                  groups[group].forEach { counts[it] = (0..4).random() }
-                                                  save()
-                                              }) {
-                                                  Icon(Icons.Filled.Refresh, null)
-                                                  Text(" خليط")
-                                              }
-                                              OutlinedButton(onClick = {
-                                                  stopService(Intent(this@MainActivity, AntService::class.java))
-                                              }) {
-                                                  Icon(Icons.Filled.Close, null)
-                                                  Text(" إيقاف")
-                                              }
-                                          }
-                                      }
-                                  }
-                        item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("النمل", "حشرات أخرى", "العنكبيات").forEachIndexed { i, label ->
-                                    FilterChip(selected = group == i, onClick = { group = i }, label = { Text(label) })
-                                }
-                            }
-                        }
-                        groups[group].forEach { i ->
-                            item(key = i) {
-                                SpeciesCard(species[i], counts[i]) { n ->
-                                    if (n < counts[i] || counts.sum() < 100) counts[i] = n.coerceIn(0, 20)
-                                    save()
-                                }
-                            }
-                        }
-                    }
                     1 -> {
                         item { Text("مملكة الحيوانات · Animalia", color = Lime, fontWeight = FontWeight.Bold) }
                         tree(open).forEach { n ->
@@ -613,7 +815,11 @@ jobs:
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     if (n.id < 0) {
-                                        Text(n.label, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                                        Column(Modifier.weight(1f)) {
+                                  Text(listOf("الشعبة", "تحت الشعبة", "الطائفة", "الرتبة", "الفصيلة", "تحت الفصيلة")[n.depth],
+                                      color = Muted, fontSize = 11.sp)
+                                  Text(n.label, fontWeight = FontWeight.Bold)
+                              }
                                         Icon(if (n.key in open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null)
                                     } else {
                                         Column(Modifier.weight(1f)) {
@@ -664,7 +870,7 @@ jobs:
                                               }
                                           })
                                       }
-                                      Button(onClick = { start() }, Modifier.fillMaxWidth()) { Text("تطبيق") }
+                                      Button(onClick = { tab = 0 }, Modifier.fillMaxWidth()) { Text("تطبيق") }
                                   }
                               }
                           }
@@ -776,10 +982,24 @@ jobs:
               private WindowManager wm;
               private WindowManager.LayoutParams lp;
               private AntView view;
-              private PyObject world;
-              private final float[] s = new float[23];
-              private float[] all = new float[0];
-              private float scale = 1;
+              static PyObject live;
+              private static String made;
+              static PyObject world(Context c, int w, int h) {
+                  SharedPreferences cfg = c.getSharedPreferences("cfg", MODE_PRIVATE);
+                  if (live == null || !cfg.getAll().toString().equals(made)) {
+                      if (!Python.isStarted()) Python.start(new AndroidPlatform(c.getApplicationContext()));
+                      live = Python.getInstance().getModule("ant").callAttr("World", w, h,
+                              c.getResources().getDisplayMetrics().density, cfg.getString("counts", "3,0,0,0,0"),
+                              cfg.getInt("speed", 100) / 100f, cfg.getInt("size", 100) / 100f,
+                              cfg.getBoolean("fight", true), cfg.getBoolean("war", false),
+                              cfg.getBoolean("respawn", true));
+                      keep(c);
+                  }
+                  return live;
+              }
+              static void keep(Context c) {
+                  made = c.getSharedPreferences("cfg", MODE_PRIVATE).getAll().toString();
+              }
               
               private long last;
               private final Handler handler = new Handler(Looper.getMainLooper());
@@ -865,7 +1085,7 @@ jobs:
                   }
               }
 
-              static final float[] SIZE = {30, 52, 28, 44, 44, 56, 100, 70, 80, 40, 66, 96, 76, 72, 80, 90, 58, 30, 92, 76, 72};
+              static final float[] SIZE = {30, 52, 28, 44, 44, 56, 100, 70, 80, 40, 66, 96, 76, 72, 80, 90, 58, 30, 92, 76, 72, 64, 60, 38};
               // head, thorax, gaster, legs
               static final int[][] LOOK = {
                   {0xFF1E1410, 0xFF241812, 0xFF1A110D, 0xFF3A2418},
@@ -875,13 +1095,7 @@ jobs:
                   {0xFF7A2410, 0xFF17100E, 0xFF100B09, 0xFF2A150C}};
 
               private void load() {
-                  SharedPreferences cfg = getSharedPreferences("cfg", MODE_PRIVATE);
-                  DisplayMetrics m = getResources().getDisplayMetrics();
-                  scale = cfg.getInt("size", 100) / 100f;
-                  world = Python.getInstance().getModule("ant").callAttr("World", m.widthPixels, m.heightPixels,
-                          m.density, cfg.getString("counts", "3,0,0,0,0"), cfg.getInt("speed", 100) / 100f, scale,
-                          cfg.getBoolean("fight", true), cfg.getBoolean("war", false),
-                          cfg.getBoolean("respawn", true));
+                  view.scale = getSharedPreferences("cfg", MODE_PRIVATE).getInt("size", 100) / 100f;
                   update(0.016f);
               }
 
@@ -907,7 +1121,7 @@ jobs:
                   DisplayMetrics m = getResources().getDisplayMetrics();
                   int w = view.getWidth() > 0 ? view.getWidth() : m.widthPixels;
                   int h = view.getHeight() > 0 ? view.getHeight() : m.heightPixels;
-                  all = world.callAttr("step", dt, w, h).toJava(float[].class);
+                  view.all = world(this, w, h).callAttr("step", dt, w, h).toJava(float[].class);
               }
 
               @Override public void doFrame(long now) {
@@ -930,21 +1144,71 @@ jobs:
                   super.onDestroy();
               }
 
-              private class AntView extends View {
+              static class Ground extends AntView implements Choreographer.FrameCallback {
+                  private long last;
+                  Ground(Context c) { super(c); setClipToOutline(true); }
+                  @Override protected void onAttachedToWindow() {
+                      super.onAttachedToWindow();
+                      Choreographer.getInstance().postFrameCallback(this);
+                  }
+                  @Override protected void onDetachedFromWindow() {
+                      Choreographer.getInstance().removeFrameCallback(this);
+                      super.onDetachedFromWindow();
+                  }
+                  @Override public void doFrame(long now) {
+                      Choreographer.getInstance().postFrameCallback(this);
+                      if (getWidth() == 0 || getWindowVisibility() != VISIBLE || now - last < 30_000_000L) return;
+                      float dt = Math.min((now - last) / 1e9f, 0.05f);
+                      last = now;
+                      scale = getContext().getSharedPreferences("cfg", MODE_PRIVATE).getInt("size", 100) / 100f;
+                      all = world(getContext(), getWidth(), getHeight())
+                              .callAttr("step", dt, getWidth(), getHeight()).toJava(float[].class);
+                      invalidate();
+                  }
+                  void drop(int k, float x, float y) {
+                      world(getContext(), getWidth(), getHeight()).callAttr("add", k, x, y);
+                  }
+                  @Override protected void onDraw(Canvas c) {
+                      c.drawColor(0xFFD2BC90);
+                      Paint g = new Paint(Paint.ANTI_ALIAS_FLAG);
+                      java.util.Random r = new java.util.Random(3);
+                      for (int i = 0; i < 700; i++) {
+                          g.setColor(i % 2 == 0 ? 0x30604020 : 0x40FFF4D8);
+                          c.drawCircle(r.nextFloat() * getWidth(), r.nextFloat() * getHeight(), 1 + r.nextFloat() * 4, g);
+                      }
+                      super.onDraw(c);
+                  }
+              }
+
+              static class AntView extends View {
+                  float[] all = new float[0];
+                  float scale = 1;
+                  private final float[] s = new float[23];
+                  Bitmap thumb(int k, int n) {
+                      Bitmap b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+                      float[] old = all;
+                      float was = scale;
+                      all = new float[]{k, n / 2f, n / 2f, -1.5708f, 0, 0, 0, 0, 0};
+                      scale = n * 0.9f / (SIZE[k] * getResources().getDisplayMetrics().density);
+                      paintAll(new Canvas(b));
+                      all = old;
+                      scale = was;
+                      return b;
+                  }
                   private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
                   private final Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
                   private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
                   private final RectF box = new RectF(-50, -50, 50, 50);
-                  private final Bitmap[][] bmp = new Bitmap[21][2];
+                  private final Bitmap[][] bmp = new Bitmap[24][2];
                   private int leg, mask;
                   private float fold = 1;
 
                   AntView(Context c) {
                       super(c);
                       glow.setShader(new RadialGradient(0, 0, 1, 0x50E8D2C0, 0x00E8D2C0, Shader.TileMode.CLAMP));
-                      for (int k = 0; k < 21; k++) {
-                          bmp[k][0] = k < 5 ? render(false, k) : renderBug(false, k);
-                          bmp[k][1] = k < 5 ? render(true, k) : renderBug(true, k);
+                      for (int k = 0; k < 24; k++) {
+                          bmp[k][0] = k < 5 ? render(false, k) : k >= 21 ? renderNew(false, k) : renderBug(false, k);
+                          bmp[k][1] = k < 5 ? render(true, k) : k >= 21 ? renderNew(true, k) : renderBug(true, k);
                       }
                       p.setMaskFilter(null);
                   }
@@ -1125,14 +1389,14 @@ jobs:
                       {{12, 24, 22}, {6, 2, 26}, {0, -22, 22}},
                       {{12, 26, 24}, {8, 12, 30}, {3, -4, 31}, {-2, -20, 29}},
                       {{12, 26, 24}, {8, 12, 30}, {3, -4, 31}, {-2, -20, 29}},
-                      {{12, 26, 24}, {8, 12, 30}, {3, -4, 31}, {-2, -20, 29}}};
+                      {{12, 26, 24}, {8, 12, 30}, {3, -4, 31}, {-2, -20, 29}}, {{14, 34, 26}, {2, 4, 36}, {-8, -44, 30}}, {{12, 30, 24}, {4, 4, 30}, {-4, -46, 34}}, {{12, 30, 25}, {4, 2, 30}, {-4, -30, 30}}};
                   final int[][] TINT = {{0xFF1A1512, 0xFF7A6E64}, {0xFF14100E, 0xFFD9561E}, {0xFF8A7C66, 0xFF4A4032},
                       {0xFF6A2C10, 0xFF8A4418}, {0xFF14100E, 0xFF14100E}, {0xFF1A0C08, 0xFF2A140C},
                       {0xFFA87838, 0xFF7A5024}, {0xFFC4A060, 0xFF94743C}, {0xFF4A2414, 0xFF6A3418},
                       {0xFF8A6A28, 0xFF5A4418}, {0xFF5E8A28, 0xFF486C1E}, {0xFFC8901C, 0xFF6A2810},
                       {0xFF242220, 0xFF242220}, {0xFF2A241A, 0xFF181410}, {0xFFB89850, 0xFF6A5828},
-                      {0xFFC8A458, 0xFF8A6A30}};
-                  final float[] THICK = {4.5f, 6f, 1.3f, 3f, 3f, 3.5f, 3f, 2.8f, 3.4f, 3f, 3f, 2.6f, 2f, 3.6f, 3f, 2.8f};
+                      {0xFFC8A458, 0xFF8A6A30}, {0xFF121010, 0xFF4A4238}, {0xFF17120E, 0xFF5A4420}, {0xFF1A1210, 0xFF6A2018}};
+                  final float[] THICK = {4.5f, 6f, 1.3f, 3f, 3f, 3.5f, 3f, 2.8f, 3.4f, 3f, 3f, 2.6f, 2f, 3.6f, 3f, 2.8f, 3.6f, 2.4f, 1.8f};
 
                   private void oval(Canvas c, boolean shadow, float x, float y, float rx, float ry, int color) {
                       ink(shadow ? 0x55000000 : color);
@@ -1386,19 +1650,32 @@ jobs:
                       return bitmap;
                   }
 
+                  static final float[] DUTY = {0.58f,0.65f,0.55f,0.42f,0.62f,0.55f,0.78f,0.75f,0.45f,0.65f,0.72f,0.45f,0.45f,0.55f,0.68f,0.78f,0.6f,0.5f,0.72f,0.68f,0.72f,0.65f,0.62f,0.6f};
+                  static final float[] LAG = {0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.28f,0.27f,0.5f,0.5f,0.3f,0.5f,0.5f,0.5f,0.4f,0.32f,0.5f,0.5f,0.28f,0.28f,0.28f,0.5f,0.5f,0.5f};
+                  static final float[] STEP = {1f,1f,0.9f,1.4f,1f,0.9f,0.8f,1.3f,1.3f,0.65f,0.75f,1.2f,1.2f,1f,1f,0.9f,1f,0.7f,0.85f,0.9f,0.85f,0.8f,1f,0.8f};
+                  private float go, up;
+
+                  private void gait(int k, float phase, int i, int side) {
+                      float d = DUTY[k], q = (phase + i * LAG[k] + (side > 0 ? .5f : 0)) % 1;
+                      if (q < d) {
+                          go = 7 - 14 * q / d;
+                          up = 0;
+                      } else {
+                          float e = (q - d) / (1 - d);
+                          go = -7 + 14 * e * e * (3 - 2 * e);
+                          up = (float) Math.sin(Math.PI * e);
+                      }
+                      go *= STEP[k];
+                  }
+
                   private void bugLegs(Canvas c, int b, float phase, boolean shadow, float dx, float dy) {
                       float w = THICK[b];
                       for (int side = -1; side <= 1; side += 2) {
                           for (int i = 0; i < LEGS[b].length; i++) {
                               if ((mask >> ((side > 0 ? LEGS[b].length : 0) + i) & 1) != 0) continue;
                           float[] g = LEGS[b][i];
-                              float q = (phase + .5f * ((i + (side > 0 ? 1 : 0)) % 2)) % 1;
-                              float off = 7 - 28 * q, lift = 0;
-                              if (q >= .5f) {
-                                  float e = (q - .5f) * 2;
-                                  off = -7 + 14 * e * e * (3 - 2 * e);
-                                  lift = (float) Math.sin(Math.PI * e);
-                              }
+                              gait(b + 5, phase, i, side);
+           float off = go, lift = up;
                               float hx = g[0] + dx, hy = side * 4 + dy;
                               float kx = g[0] + (g[1] - g[0]) * .4f + dx, ky = side * g[2] * .74f + dy;
                               float tx = (g[1] + off) * fold + dx * lift, ty = side * g[2] * (1 - .1f * lift) * fold + dy * lift;
@@ -1433,7 +1710,51 @@ jobs:
                       }
                   }
 
+                  private Bitmap renderNew(boolean shadow, int k) {
+                      int n = (int) (SIZE[k] * 2 * getResources().getDisplayMetrics().density);
+                      Bitmap bitmap = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+                      Canvas c = new Canvas(bitmap);
+                      c.translate(n / 2f, n / 2f);
+                      c.scale(n / 100f, n / 100f);
+                      if (k == 21) { // Scarabaeus sacer
+                          oval(c, shadow, -16, 0, 22, 20, 0xFF1F1C1A);
+                          oval(c, shadow, 10, 0, 12, 18, 0xFF24201C);
+                          oval(c, shadow, 27, 0, 9, 13, 0xFF1F1C1A);
+                          if (!shadow) for (int y = -9; y <= 9; y += 6) oval(c, false, 36, y, 3, 2, 0xFF2A2622);
+                      } else if (k == 22) { // Gryllus bimaculatus
+                          oval(c, shadow, -18, 0, 23, 11, 0xFF1A140E);
+                          oval(c, shadow, -3, 0, 6, 9, 0xFFC8982C);
+                          oval(c, shadow, 9, 0, 9, 12, 0xFF17120E);
+                          oval(c, shadow, 23, 0, 10, 11, 0xFF100C0A);
+                          ink(shadow ? 0x55000000 : 0xFF3A2C18);
+                          line(c, -38, -5, -49, -15, 1.4f);
+                          line(c, -38, 5, -49, 15, 1.4f);
+                      } else { // Pyrrhocoris apterus
+                          oval(c, shadow, -10, 0, 23, 16, 0xFFC4261A);
+                          oval(c, shadow, -28, 0, 7, 8, 0xFF140E0C);
+                          oval(c, shadow, 13, 0, 9, 13, 0xFFB02016);
+                          oval(c, shadow, 24, 0, 7, 7, 0xFF140E0C);
+                          if (!shadow) {
+                              oval(c, false, -12, -7, 4.5f, 4.5f, 0xFF140E0C);
+                              oval(c, false, -12, 7, 4.5f, 4.5f, 0xFF140E0C);
+                              oval(c, false, 13, 0, 4.5f, 6, 0xFF140E0C);
+                          }
+                      }
+                      return bitmap;
+                  }
+
                   private void feelers(Canvas c, int k, float time) {
+                      if (k >= 21) {
+                          float len = k == 21 ? 42 : k == 22 ? 82 : 52, spread = k == 22 ? 36 : 17;
+                          ink(0xFF1A120C);
+                          for (int side = -1; side <= 1; side += 2) {
+                              float wave = 4 * (float) Math.sin(time * 6 + side);
+                              float mx = 30 + (len - 30) * .5f, my = side * 14 + wave;
+                              line(c, 30, side * 5, mx, my, 1.3f);
+                              line(c, mx, my, len, side * spread + wave, k == 21 ? 3f : .9f);
+                          }
+                          return;
+                      }
                       if (k >= 18) return;
                       if (k >= 14) { insectFeelers(c, k, time); return; }
                       if (k >= 11) { palps(c, k, time); return; }
@@ -1453,9 +1774,9 @@ jobs:
                   }
 
                   // where the abdomen ends, where the head starts, and the mouth tip
-                  final float[] CUTA = {-9, -9, -9, -9, -9, -2, -3, 0, -20, -8, 3, -4, -4, -4, -6, -10, -6, -6, -4, -4, -4};
-                  final float[] CUTB = {16, 16, 16, 16, 16, 17, 19, 8, 23, 17, 20, 22, 22, 22, 20, 24, 18, 14, 50, 50, 50};
-                  final float[] TIP = {36, 36, 36, 36, 36, 28, 28, 13, 36, 37, 46, 42, 42, 42, 36, 40, 34, 30, 26, 26, 26};
+                  final float[] CUTA = {-9, -9, -9, -9, -9, -2, -3, 0, -20, -8, 3, -4, -4, -4, -6, -10, -6, -6, -4, -4, -4, -6, -6, -6};
+                  final float[] CUTB = {16, 16, 16, 16, 16, 17, 19, 8, 23, 17, 20, 22, 22, 22, 20, 24, 18, 14, 50, 50, 50, 18, 18, 18};
+                  final float[] TIP = {36, 36, 36, 36, 36, 28, 28, 13, 36, 37, 46, 42, 42, 42, 36, 40, 34, 30, 26, 26, 26, 36, 32, 30};
 
                   private void trunk(Canvas c, Bitmap b, int k, int lost) {
                       c.save();
@@ -1469,13 +1790,23 @@ jobs:
                       mask = (int) all[a + 6];
                       boolean dead = all[a + 8] > 0, head = (mask >> 8 & 1) == 0;
                       fold = dead ? 0.5f : 1;
-                      float bite = all[a + 7], open = (float) Math.abs(Math.sin(bite * 28));
+                      float bite = all[a + 7], open = (float) Math.abs(Math.sin(bite * 9));
                       float cs = (float) Math.cos(h), sn = (float) Math.sin(h), drop = 1 + 4 * air;
                       float dx = (2.5f * cs + 4 * sn) * drop, dy = (4 * cs - 2.5f * sn) * drop;
                       c.translate(all[a + 1], all[a + 2]);
                       c.rotate((float) Math.toDegrees(h));
                       c.scale(u * (1 + .12f * air), u * (1 + .12f * air));
                       if (bite > 0) c.translate(4 * open, 0); // lunge with each bite
+                      if (k == 21 && !dead && bite == 0) { // the dung ball, rolled with the hind legs
+                          ink(0x40000000);
+                          c.drawCircle(-60, 5, 23, p);
+                          ink(0xFF6B4A26);
+                          c.drawCircle(-62, 0, 23, p);
+                          ink(0xFF4E3418);
+                          float roll = all[a + 4] * 6.283f;
+                          for (int i = 0; i < 6; i++)
+                              c.drawCircle(-62 + 15 * (float) Math.cos(roll + i), 15 * (float) Math.sin(roll * 2 + i * 2), 3, p);
+                      }
                       if (k < 5) {
                           leg = LOOK[k][3];
                           float[] footX = {31, 5, -33}, footY = {22, 33, 28};
@@ -1486,13 +1817,8 @@ jobs:
                           int j = 5;
                           for (int side = -1; side <= 1; side += 2) {
                               for (int i = 0; i < 3; i++) {
-                                  float q = (all[a + 4] + 0.5f * ((i + (side > 0 ? 1 : 0)) % 2)) % 1;
-                                  float off = 7 - 28 * q, lift = 0;
-                                  if (q >= 0.5f) {
-                                      float e = (q - 0.5f) * 2;
-                                      off = -7 + 14 * e * e * (3 - 2 * e);
-                                      lift = (float) Math.sin(Math.PI * e);
-                                  }
+                                  gait(k, all[a + 4], i, side);
+           float off = go, lift = up;
                                   s[j++] = (footX[i] + off) * reach;
                                   s[j++] = side * footY[i] * (1 - 0.1f * lift) * reach;
                                   s[j++] = dead ? 0 : lift;
@@ -1542,7 +1868,9 @@ jobs:
                       }
                   }
 
-                  @Override protected void onDraw(Canvas c) {
+                  @Override protected void onDraw(Canvas c) { paintAll(c); }
+
+                  void paintAll(Canvas c) {
                       float density = getResources().getDisplayMetrics().density;
                       double time = android.os.SystemClock.uptimeMillis() / 1000.0;
                       for (int a = 0; a + 8 < all.length; a += 9) {
@@ -1575,7 +1903,7 @@ jobs:
           </vector>
           EOF
           gradle assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
+                - uses: actions/upload-artifact@v4
+                  with:
           name: ant-apk
           path: app/build/outputs/apk/debug/app-debug.apk
