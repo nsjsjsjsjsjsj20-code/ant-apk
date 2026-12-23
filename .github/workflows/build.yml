@@ -45,8 +45,8 @@ jobs:
                   applicationId 'com.hussein.ant'
                   minSdk 26
                   targetSdk 34
-                  versionCode 10
-                  versionName '10.0'
+                  versionCode 11
+                  versionName '11.0'
                   ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
               }
               compileOptions {
@@ -110,15 +110,21 @@ jobs:
                      (18, .6, .25, 1.5, 66, 42, 0, 0),   # stag beetle
                      (190, 2.6, .9, .6, 96, 38, 0, 0),   # Galeodes arabs
                      (160, 3.0, 1.1, .5, 76, 37, 0, 0),  # Galeodes turcmenicus
-                     (80, 1.5, .5, 1.0, 72, 36, 0, 0)]   # Rhagodes caucasicus
+                     (80, 1.5, .5, 1.0, 72, 36, 0, 0),
+                     (40, .8, .8, 1.2, 80, 36, .35, 0), (14, .3, .4, 2.5, 90, 34, 0, 1),
+                     (60, 2.0, .4, .6, 58, 36, 0, 0), (90, 3.5, 1.5, .8, 30, 34, .5, 0),
+                     (55, .9, .3, 2.0, 92, 36, 0, 0), (60, 1.2, .35, 1.5, 76, 36, 0, 0),
+                     (35, .8, .3, 2.0, 72, 34, 0, 0)]   # Rhagodes caucasicus
 
 
           # hp, bite damage, temper, nestmates an ant needs before attacking
           STATS = [(12, 2, 'ant', 3), (20, 3, 'ant', 3), (9, 3, 'ant', 2), (10, 1.5, 'ant', 7), (14, 3, 'ant', 4),
                    (30, 6, 'hunter', 0), (140, 14, 'hunter', 0), (18, 3, 'hunter', 0), (60, 2, 'shy', 0),
                    (80, 1, 'shy', 0), (110, 9, 'defender', 0), (110, 13, 'hunter', 0), (85, 11, 'hunter', 0),
-                   (100, 12, 'hunter', 0)]
-          LEGS = [6] * 5 + [8] * 3 + [6] * 6
+                   (100, 12, 'hunter', 0), (45, 4, 'shy', 0), (70, 10, 'hunter', 0),
+                   (50, 8, 'hunter', 0), (8, 1, 'shy', 0), (150, 15, 'hunter', 0),
+                   (100, 11, 'hunter', 0), (80, 9, 'defender', 0)]
+          LEGS = [6] * 5 + [8] * 3 + [6] * 6 + [6, 4, 6, 6, 8, 8, 8]
 
 
           def wrap(a):
@@ -438,9 +444,52 @@ jobs:
               Species("الخنفساء الأيّلية", "Lucanus cervus", "فكوك كبيرة · متمهلة", 0xFF180A06, 0xFF1C0D08, 0xFF4A190C),
               Species("عنكبوت الجمل العربي", "Galeodes arabs", "كبير · خاطف السرعة", 0xFFC08A48, 0xFFA87838, 0xFFB09060, true),
               Species("عنكبوت الجمل التركماني", "Galeodes turcmenicus", "فاتح اللون · كثير المناورة", 0xFFD8B26A, 0xFFC4A060, 0xFFC8B080, true),
-              Species("عنكبوت الجمل القوقازي", "Rhagodes caucasicus", "ممتلئ داكن · أبطأ", 0xFF7A3418, 0xFF4A2414, 0xFF2A1A16, true))
+              Species("عنكبوت الجمل القوقازي", "Rhagodes caucasicus", "ممتلئ داكن · أبطأ", 0xFF7A3418, 0xFF4A2414, 0xFF2A1A16, true),
+              Species("الجراد الصحراوي", "Schistocerca gregaria", "يمشي ويقفز", 0xFFB08A38, 0xFF9A7428, 0xFF8A6A30),
+              Species("فرس النبي", "Mantis religiosa", "متربص بطيء", 0xFF6A9A2E, 0xFF5E8A28, 0xFF5E8A28),
+              Species("الدبور الشرقي", "Vespa orientalis", "صياد نشط", 0xFF8A3A14, 0xFF6A2810, 0xFF8A3A14),
+              Species("الذبابة المنزلية", "Musca domestica", "سريعة ومتقلبة", 0xFF2A2824, 0xFF3A3834, 0xFF4E4A42),
+              Species("العقرب الأسود غليظ الذنب", "Androctonus crassicauda", "ثقيل وشديد", 0xFF2A241A, 0xFF181410, 0xFF2A241A, true),
+              Species("عقرب سولسي", "Hottentotta saulcyi", "متحفز", 0xFF5A4C28, 0xFFB89850, 0xFF5A4C28, true),
+              Species("عقرب هيميسكوربيوس", "Hemiscorpius lepturus", "مسطح طويل الذيل", 0xFFC09848, 0xFF8A6A30, 0xFFC09848, true))
 
-          private val groups = listOf((0..4).toList(), listOf(5, 6, 7, 11, 12, 13), (8..10).toList())
+          private val groups = listOf((0..4).toList(), listOf(8, 9, 10, 14, 15, 16, 17), listOf(5, 6, 7, 11, 12, 13, 18, 19, 20))
+
+          private const val ART = "مفصليات الأرجل · Arthropoda"
+          private const val INS = "$ART/سداسيات الأرجل · Hexapoda/الحشرات · Insecta"
+          private const val HYM = "$INS/غشائيات الأجنحة · Hymenoptera"
+          private const val ANT = "$HYM/النمليات · Formicidae"
+          private const val ARA = "$ART/الكلابيات · Chelicerata/العنكبيات · Arachnida"
+          private const val COL = "$INS/غمديات الأجنحة · Coleoptera"
+          private const val SPI = "$ARA/العناكب · Araneae"
+          private const val SOL = "$ARA/عناكب الجمل · Solifugae"
+          private const val SCO = "$ARA/العقارب · Scorpiones"
+          // same order as the species list
+          private val taxa = listOf("$ANT/Formicinae", "$ANT/Formicinae", "$ANT/Myrmicinae", "$ANT/Formicinae",
+              "$ANT/Myrmicinae", "$SPI/Salticidae", "$SPI/Theraphosidae", "$SPI/Pholcidae",
+              "$INS/الصراصير والأرضة · Blattodea/Blattidae", "$COL/Coccinellidae", "$COL/Lucanidae",
+              "$SOL/Galeodidae", "$SOL/Galeodidae", "$SOL/Rhagodidae",
+              "$INS/مستقيمات الأجنحة · Orthoptera/Acrididae", "$INS/السراعيف · Mantodea/Mantidae",
+              "$HYM/Vespidae", "$INS/ذوات الجناحين · Diptera/Muscidae",
+              "$SCO/Buthidae", "$SCO/Buthidae", "$SCO/Hemiscorpiidae")
+
+          private class Node(val depth: Int, val key: String, val label: String, val id: Int)
+
+          private fun tree(open: List<String>): List<Node> {
+              val rows = mutableListOf<Node>()
+              fun walk(prefix: String, depth: Int, ids: List<Int>) {
+                  ids.groupBy { taxa[it].split("/").getOrNull(depth) }.forEach { (name, sub) ->
+                      if (name == null) sub.forEach { rows.add(Node(depth, "", "", it)) }
+                      else {
+                          val key = "$prefix/$name"
+                          rows.add(Node(depth, key, name, -1))
+                          if (key in open) walk(key, depth + 1, sub)
+                      }
+                  }
+              }
+              walk("", 0, taxa.indices.toList())
+              return rows
+          }
 
           class MainActivity : ComponentActivity() {
               override fun onCreate(state: Bundle?) {
@@ -472,6 +521,7 @@ jobs:
                   }
                   var tab by remember { mutableIntStateOf(0) }
               var group by remember { mutableIntStateOf(0) }
+              val open = remember { mutableStateListOf("/$ART") }
                   fun save() = prefs.edit().putString("counts", counts.joinToString(",")).apply()
                   fun start() {
                       save()
@@ -495,7 +545,7 @@ jobs:
                       },
                       bottomBar = {
                           NavigationBar(containerColor = Panel) {
-                              listOf("المستعمرة" to Icons.Filled.Home, "الأقسام" to Icons.Filled.Menu,
+                              listOf("المستعمرة" to Icons.Filled.Home, "التصنيف" to Icons.Filled.Menu,
                                   "الإعدادات" to Icons.Filled.Settings).forEachIndexed { i, item ->
                                   NavigationBarItem(selected = tab == i, onClick = { tab = i },
                                       icon = { Icon(item.second, null) }, label = { Text(item.first) })
@@ -507,7 +557,7 @@ jobs:
                           contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
                           verticalArrangement = Arrangement.spacedBy(12.dp)) {
                           item {
-                              Text(listOf("مستعمرتي", "الأقسام", "الإعدادات")[tab],
+                              Text(listOf("مستعمرتي", "التصنيف", "الإعدادات")[tab],
                                   fontSize = 34.sp, fontWeight = FontWeight.Black)
                           }
                           when (tab) {
@@ -539,7 +589,7 @@ jobs:
                                   }
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("النمل", "العنكبيات", "الحشرات").forEachIndexed { i, label ->
+                                listOf("النمل", "حشرات أخرى", "العنكبيات").forEachIndexed { i, label ->
                                     FilterChip(selected = group == i, onClick = { group = i }, label = { Text(label) })
                                 }
                             }
@@ -553,11 +603,35 @@ jobs:
                             }
                         }
                     }
-                              1 -> {
-                        item { Section("النمل", "خمسة أنواع", false) { group = 0; tab = 0 } }
-                        item { Section("العنكبيات", "ثلاثة عناكب وثلاثة من عنكبوت الجمل", false) { group = 1; tab = 0 } }
-                        item { Section("الحشرات", "ثلاثة أنواع", false) { group = 2; tab = 0 } }
-                        item { Section("العقارب", "قريباً", true) }
+                    1 -> {
+                        item { Text("مملكة الحيوانات · Animalia", color = Lime, fontWeight = FontWeight.Bold) }
+                        tree(open).forEach { n ->
+                            item {
+                                Row(Modifier.fillMaxWidth().padding(start = (n.depth * 12).dp)
+                                    .clip(RoundedCornerShape(18.dp)).background(Panel)
+                                    .clickable(enabled = n.id < 0) { if (!open.remove(n.key)) open.add(n.key) }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    if (n.id < 0) {
+                                        Text(n.label, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                                        Icon(if (n.key in open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null)
+                                    } else {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(species[n.id].name)
+                                            Text(species[n.id].latin, color = Lime, fontSize = 12.sp, fontStyle = FontStyle.Italic)
+                                        }
+                                        Text("${counts[n.id]}", Modifier.padding(horizontal = 10.dp))
+                                        FilledTonalIconButton(onClick = {
+                                            if (counts[n.id] < 20 && counts.sum() < 100) { counts[n.id] = counts[n.id] + 1; save() }
+                                        }) { Icon(Icons.Filled.Add, "إضافة") }
+                                    }
+                                }
+                            }
+                        }
+                        listOf("الحبليات · Chordata", "الرخويات · Mollusca", "الديدان الحلقية · Annelida",
+                            "اللاسعات · Cnidaria").forEach { name ->
+                            item { Text("$name  —  لا توجد كائنات بعد", color = Muted) }
+                        }
                     }
                               else -> item {
                                   var speed by remember { mutableFloatStateOf(prefs.getInt("speed", 100).toFloat()) }
@@ -648,6 +722,9 @@ jobs:
                       fun oval(c: Long, x: Float, y: Float, w: Float, h: Float) =
                           drawOval(Color(c), p(x, y), Size(w * u, h * u))
                       oval(s.tail, 35f, 58f, 30f, 36f)
+                  if (s.latin.substringBefore(" ") in listOf("Androctonus", "Hottentotta", "Hemiscorpius")) {
+                      for ((x, y) in listOf(55f to 86f, 66f to 84f, 73f to 76f, 74f to 65f)) oval(s.head, x, y, 11f, 11f)
+                  }
                       oval(s.mid, 46f, 54f, 8f, 7f)
                       oval(s.mid, 42f, 36f, 16f, 22f)
                       oval(s.head, 39f, if (s.eight) 30f else 18f, 22f, 21f)
@@ -788,7 +865,7 @@ jobs:
                   }
               }
 
-              static final float[] SIZE = {30, 52, 28, 44, 44, 56, 100, 70, 80, 40, 66, 96, 76, 72};
+              static final float[] SIZE = {30, 52, 28, 44, 44, 56, 100, 70, 80, 40, 66, 96, 76, 72, 80, 90, 58, 30, 92, 76, 72};
               // head, thorax, gaster, legs
               static final int[][] LOOK = {
                   {0xFF1E1410, 0xFF241812, 0xFF1A110D, 0xFF3A2418},
@@ -858,14 +935,14 @@ jobs:
                   private final Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
                   private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
                   private final RectF box = new RectF(-50, -50, 50, 50);
-                  private final Bitmap[][] bmp = new Bitmap[14][2];
+                  private final Bitmap[][] bmp = new Bitmap[21][2];
                   private int leg, mask;
                   private float fold = 1;
 
                   AntView(Context c) {
                       super(c);
                       glow.setShader(new RadialGradient(0, 0, 1, 0x50E8D2C0, 0x00E8D2C0, Shader.TileMode.CLAMP));
-                      for (int k = 0; k < 14; k++) {
+                      for (int k = 0; k < 21; k++) {
                           bmp[k][0] = k < 5 ? render(false, k) : renderBug(false, k);
                           bmp[k][1] = k < 5 ? render(true, k) : renderBug(true, k);
                       }
@@ -1041,11 +1118,21 @@ jobs:
                       {{12, 28, 25}, {0, -2, 33}, {-8, -34, 28}},
                       {{6, 16, 30}, {-1, -8, 34}, {-7, -34, 30}},
                       {{6, 16, 30}, {-1, -8, 33}, {-7, -33, 29}},
-                      {{6, 15, 24}, {-1, -6, 27}, {-7, -28, 24}}};
+                      {{6, 15, 24}, {-1, -6, 27}, {-7, -28, 24}},
+                      {{14, 26, 22}, {6, -4, 26}, {-4, -30, 30}},
+                      {{0, 8, 28}, {-8, -30, 28}},
+                      {{10, 24, 22}, {4, -2, 28}, {-2, -30, 24}},
+                      {{12, 24, 22}, {6, 2, 26}, {0, -22, 22}},
+                      {{12, 26, 24}, {8, 12, 30}, {3, -4, 31}, {-2, -20, 29}},
+                      {{12, 26, 24}, {8, 12, 30}, {3, -4, 31}, {-2, -20, 29}},
+                      {{12, 26, 24}, {8, 12, 30}, {3, -4, 31}, {-2, -20, 29}}};
                   final int[][] TINT = {{0xFF1A1512, 0xFF7A6E64}, {0xFF14100E, 0xFFD9561E}, {0xFF8A7C66, 0xFF4A4032},
                       {0xFF6A2C10, 0xFF8A4418}, {0xFF14100E, 0xFF14100E}, {0xFF1A0C08, 0xFF2A140C},
-                      {0xFFA87838, 0xFF7A5024}, {0xFFC4A060, 0xFF94743C}, {0xFF4A2414, 0xFF6A3418}};
-                  final float[] THICK = {4.5f, 6f, 1.3f, 3f, 3f, 3.5f, 3f, 2.8f, 3.4f};
+                      {0xFFA87838, 0xFF7A5024}, {0xFFC4A060, 0xFF94743C}, {0xFF4A2414, 0xFF6A3418},
+                      {0xFF8A6A28, 0xFF5A4418}, {0xFF5E8A28, 0xFF486C1E}, {0xFFC8901C, 0xFF6A2810},
+                      {0xFF242220, 0xFF242220}, {0xFF2A241A, 0xFF181410}, {0xFFB89850, 0xFF6A5828},
+                      {0xFFC8A458, 0xFF8A6A30}};
+                  final float[] THICK = {4.5f, 6f, 1.3f, 3f, 3f, 3.5f, 3f, 2.8f, 3.4f, 3f, 3f, 2.6f, 2f, 3.6f, 3f, 2.8f};
 
                   private void oval(Canvas c, boolean shadow, float x, float y, float rx, float ry, int color) {
                       ink(shadow ? 0x55000000 : color);
@@ -1065,6 +1152,108 @@ jobs:
                           float cs = (float) Math.cos(a), sn = (float) Math.sin(a), in = .6f + .4f * r.nextFloat();
                           float px = x + rx * in * cs, py = y + ry * in * sn;
                           line(c, px, py, px + len * cs - len * .4f, py + len * sn, .35f);
+                      }
+                  }
+
+                  private void wing(Canvas c, boolean shadow, float side) {
+                      Path w = new Path();
+                      w.moveTo(10, side * 5);
+                      w.cubicTo(-4, side * 30, -34, side * 30, -30, side * 17);
+                      w.quadTo(-18, side * 9, 10, side * 5);
+                      ink(shadow ? 0x25000000 : 0x55C8D4E0);
+                      c.drawPath(w, p);
+                  }
+
+                  private void more(Canvas c, boolean shadow, int k) {
+                      if (k == 14) { // Schistocerca gregaria
+                          oval(c, shadow, -18, 0, 22, 8, 0xFFB89440);
+                          oval(c, shadow, -17, 0, 31, 6, 0xFF8A6A30);
+                          oval(c, shadow, 10, 0, 10, 9, 0xFF9A7428);
+                          oval(c, shadow, 25, 0, 8, 7.5f, 0xFFB08A38);
+                          for (int side = -1; side <= 1; side += 2) oval(c, shadow, 27, side * 5.5f, 3, 2.3f, 0xFF2A1808);
+                          if (!shadow) {
+                              ink(0x804A3010);
+                              for (int x = -42; x < 2; x += 5) c.drawCircle(x, (x % 2) * 2.5f, 1.2f, p);
+                              line(c, 2, 0, -47, 0, .5f);
+                          }
+                      } else if (k == 15) { // Mantis religiosa
+                          oval(c, shadow, -23, 0, 22, 8, 0xFF5E8A28);
+                          oval(c, shadow, 9, 0, 17, 3.2f, 0xFF6A9A2E);
+                          Path head = new Path();
+                          head.moveTo(24, -10);
+                          head.quadTo(32, -5, 39, 0);
+                          head.quadTo(32, 5, 24, 10);
+                          head.quadTo(27, 0, 24, -10);
+                          ink(shadow ? 0x55000000 : 0xFF6A9A2E);
+                          c.drawPath(head, p);
+                          for (int side = -1; side <= 1; side += 2) oval(c, shadow, 27, side * 8, 3.2f, 3.2f, 0xFFA8B858);
+                          if (!shadow) {
+                              ink(0x90304A10);
+                              line(c, -4, 0, -43, 0, .6f);
+                          }
+                      } else if (k == 16) { // Vespa orientalis
+                          for (int side = -1; side <= 1; side += 2) wing(c, shadow, side);
+                          oval(c, shadow, -21, 0, 19, 11, 0xFF8A3A14);
+                          oval(c, shadow, 6, 0, 10, 9, 0xFF6A2810);
+                          oval(c, shadow, 21, 0, 7, 9.5f, 0xFF8A3A14);
+                          if (!shadow) {
+                              oval(c, false, -24, 0, 4.5f, 10.2f, 0xFFE8B020);
+                              oval(c, false, -33, 0, 2.5f, 7, 0xFFE8B020);
+                              oval(c, false, 26, 0, 2.5f, 4.5f, 0xFFE8B828);
+                          }
+                      } else if (k == 17) { // Musca domestica
+                          oval(c, shadow, -13, 0, 14, 11, 0xFF4E4A42);
+                          oval(c, shadow, 6, 0, 11, 10, 0xFF3A3834);
+                          oval(c, shadow, 20, 0, 6, 10, 0xFF2A2824);
+                          for (int side = -1; side <= 1; side += 2) {
+                              oval(c, shadow, 22, side * 6.5f, 5, 4.2f, 0xFF8A2414);
+                              wing(c, shadow, side);
+                          }
+                          if (!shadow) {
+                              ink(0x90101010);
+                              for (int y = -5; y <= 5; y += 3) line(c, -2, y, 13, y, .8f);
+                          }
+                      } else { // scorpions
+                          int body = k == 18 ? 0xFF2A241A : k == 19 ? 0xFF5A4C28 : 0xFFC09848;
+                          float girth = k == 18 ? 6f : k == 19 ? 4.6f : 3.4f;
+                          float[][] tail = {{-21, 0}, {-28, 3}, {-34, 8}, {-37, 16}, {-34, 23}};
+                          for (float[] q : tail) oval(c, shadow, q[0], q[1], girth, girth, body);
+                          oval(c, shadow, -28, 26, girth, girth * .8f, mix(body, 1.2f));
+                          ink(shadow ? 0x55000000 : 0xFF140C06);
+                          line(c, -25, 27, -20, 23, 1.6f);
+                          oval(c, shadow, -4, 0, 16, 11, body);
+                          oval(c, shadow, 13, 0, 10, 10, body);
+                          for (int side = -1; side <= 1; side += 2) {
+                              ink(shadow ? 0x55000000 : mix(body, .9f));
+                              line(c, 18, side * 7, 27, side * 20, 4.5f);
+                              line(c, 27, side * 20, 37, side * 15, 4.5f);
+                              oval(c, shadow, 40, side * 14, 7.5f, k == 18 ? 5.5f : 4.5f, body);
+                              ink(shadow ? 0x55000000 : mix(body, .7f));
+                              line(c, 45, side * 12, 49, side * 8, 1.8f);
+                              line(c, 45, side * 16, 49, side * 11, 1.8f);
+                          }
+                          if (!shadow) {
+                              ink(0x60000000);
+                              for (int x = -16; x <= 4; x += 5) line(c, x, -9, x, 9, .6f);
+                              for (int side = -1; side <= 1; side += 2) oval(c, false, 16, side * 1.8f, 1.4f, 1.4f, 0xFF050303);
+                          }
+                      }
+                  }
+
+                  private void insectFeelers(Canvas c, int k, float time) {
+                      for (int side = -1; side <= 1; side += 2) {
+                          float w = 2.5f * (float) Math.sin(time * 6 + side);
+                          ink(TINT[k - 5][0]);
+                          if (k == 15) { // folded raptorial forelegs
+                              line(c, 14, side * 3, 31, side * (15 + w), 4);
+                              line(c, 31, side * (15 + w), 42, side * (6 + w), 3);
+                              line(c, 42, side * (6 + w), 36, side * (5 + w), 1.5f);
+                              line(c, 34, side * 3, 48, side * (20 + w), .7f);
+                          } else {
+                              float reach = k == 17 ? 33 : 47;
+                              line(c, 28, side * 4, 38, side * (k == 17 ? 6 : 12), 1.3f);
+                              line(c, 38, side * (k == 17 ? 6 : 12), reach, side * (k == 17 ? 5 : 11) + w, 1f);
+                          }
                       }
                   }
 
@@ -1144,6 +1333,8 @@ jobs:
                               ink(0x70FFFFFF);
                               c.drawOval(-16, -18, -2, -11, p);
                           }
+                      } else if (k >= 14) {
+                          more(c, shadow, k);
                       } else if (k >= 11) { // Solifugae
                           int front = k == 11 ? 0xFFC08A48 : k == 12 ? 0xFFD8B26A : 0xFF7A3418;
                           int back = k == 11 ? 0xFFB09060 : k == 12 ? 0xFFC8B080 : 0xFF2A1A16;
@@ -1243,6 +1434,8 @@ jobs:
                   }
 
                   private void feelers(Canvas c, int k, float time) {
+                      if (k >= 18) return;
+                      if (k >= 14) { insectFeelers(c, k, time); return; }
                       if (k >= 11) { palps(c, k, time); return; }
                       if (k < 8) return;
                       for (int side = -1; side <= 1; side += 2) {
@@ -1260,9 +1453,9 @@ jobs:
                   }
 
                   // where the abdomen ends, where the head starts, and the mouth tip
-                  final float[] CUTA = {-9, -9, -9, -9, -9, -2, -3, 0, -20, -8, 3, -4, -4, -4};
-                  final float[] CUTB = {16, 16, 16, 16, 16, 17, 19, 8, 23, 17, 20, 22, 22, 22};
-                  final float[] TIP = {36, 36, 36, 36, 36, 28, 28, 13, 36, 37, 46, 42, 42, 42};
+                  final float[] CUTA = {-9, -9, -9, -9, -9, -2, -3, 0, -20, -8, 3, -4, -4, -4, -6, -10, -6, -6, -4, -4, -4};
+                  final float[] CUTB = {16, 16, 16, 16, 16, 17, 19, 8, 23, 17, 20, 22, 22, 22, 20, 24, 18, 14, 50, 50, 50};
+                  final float[] TIP = {36, 36, 36, 36, 36, 28, 28, 13, 36, 37, 46, 42, 42, 42, 36, 40, 34, 30, 26, 26, 26};
 
                   private void trunk(Canvas c, Bitmap b, int k, int lost) {
                       c.save();
