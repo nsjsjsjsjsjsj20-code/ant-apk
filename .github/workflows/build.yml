@@ -190,7 +190,7 @@ jobs:
                   return math.atan2(y - self.y, x - self.x)
 
               def move(self, dt, w, h):
-                  m = self.r
+                  m = min(self.r, w * .35, h * .35)
                   self.cool -= dt
                   self.pause -= dt
                   if self.target or self.carry:
@@ -571,12 +571,17 @@ jobs:
                       if self.respawn:
                           self.born.append([random.uniform(5, 12), b.k])
 
-              def step(self, dt, w, h):
+              def step(self, dt, w, h, unit=None):
                   for e in self.born:
                       e[0] -= dt
                       if e[0] <= 0:
                           self.spawn(e[1], w, h)
                   self.born = [e for e in self.born if e[0] > 0]
+                  for a in self.ants:
+                      if not hasattr(a, 'u0'):
+                          a.u0, a.r0 = a.unit, a.r
+                      a.unit = a.u0 if unit is None else unit[a.k]
+                      a.r = a.r0 * a.unit / a.u0
                   for a in self.ants:
                       a.grip, a.held = a.held, 0
                       a.limb -= dt
@@ -584,7 +589,7 @@ jobs:
                       for o in self.ants + self.pieces:
                           if o.vx or o.vy:
                               o.x, o.y = o.x + o.vx * dt, o.y + o.vy * dt
-                              m = 80 * self.dp
+                              m = max(80 * self.dp, 1.6 * getattr(o, 'r', 0))
                               if not (-m < o.x < w + m and -m < o.y < h + m):
                                   o.gone = True
                   live = [a for a in self.ants if not a.dead]
@@ -621,10 +626,12 @@ jobs:
                                           b.bump(angle)
                       for a in self.ants:
                           if a.entering:
-                              a.entering = not (a.r <= a.x <= w - a.r and a.r <= a.y <= h - a.r)
+                              m = min(a.r, w * .35, h * .35)
+                              a.entering = not (m <= a.x <= w - m and m <= a.y <= h - m)
                           elif not a.free:
-                              a.x = min(max(a.x, a.r), w - a.r)
-                              a.y = min(max(a.y, a.r), h - a.r)
+                              m = min(a.r, w * .35, h * .35)
+                              a.x = min(max(a.x, m), w - m)
+                              a.y = min(max(a.y, m), h - m)
                   for a in self.ants:
                       if a.dead:
                           a.age += dt
@@ -1474,6 +1481,8 @@ jobs:
               }
 
               static final float[] SIZE = {30, 52, 28, 44, 44, 56, 100, 70, 80, 40, 66, 96, 76, 72, 80, 90, 58, 30, 92, 76, 72, 64, 60, 38, 22,44,30,56,34,60,60,70,76,46};
+              static final float[] MM = {4,11,4,8,9,12,60,8,40,7,60,55,45,40,70,65,23,7,90,80,70,30,28,10,2.2f,13,4,12,5,33,26,45,35,18};
+              static final float[] LEN = {80,80,80,80,80,64,69,33,80,66,91,86,86,86,86,85,69,55,95,95,107,74,71,65,55,66,70,88,59,71,42,74,79,72};
               // head, thorax, gaster, legs
               static final int[][] LOOK = {
                   {0xFF1E1410, 0xFF241812, 0xFF1A110D, 0xFF3A2418},
@@ -1499,19 +1508,24 @@ jobs:
 
               private void update(float dt) {
                   DisplayMetrics m = getResources().getDisplayMetrics();
-                  float[] f = world(this, m.widthPixels, m.heightPixels)
-                .callAttr("step", dt, m.widthPixels, m.heightPixels).toJava(float[].class);
+                  // true physical size: pixels per millimetre of this screen
+            float dpi = Math.abs(m.xdpi - m.densityDpi) < m.densityDpi * .35f ? m.xdpi : m.densityDpi;
+            float[] real = new float[MM.length];
+            for (int k = 0; k < MM.length; k++) real[k] = MM[k] / LEN[k] * dpi / 25.4f;
+            float[] f = world(this, m.widthPixels, m.heightPixels)
+                .callAttr("step", dt, m.widthPixels, m.heightPixels, real).toJava(float[].class);
                   java.util.HashSet<Integer> gone = new java.util.HashSet<>(bugs.keySet());
                   for (int a = 0; a + 9 < f.length; a += 10) {
             int id = (int) f[a + 9], k = (int) f[a];
             float units = k >= 100 ? 35 : k == 21 || k == 22 ? 90 : 64;
-            float half = Math.max(SIZE[k % 100] * view.scale * m.density / 100f * units, 22 * m.density);
+            float half = Math.max(real[k % 100] * units, 22 * m.density);
             Bug b = bugs.get(id);
             boolean add = b == null;
             if (add) bugs.put(id, b = new Bug());
             else gone.remove(id);
             System.arraycopy(f, a, b.rec, 0, 10);
             b.half = half;
+            b.zoom = real[k % 100] * 100f / (SIZE[k % 100] * m.density);
             int x = Math.round(f[a + 1] - half), y = Math.round(f[a + 2] - half), side = Math.round(half * 2);
             boolean moved = b.p.x != x || b.p.y != y || b.p.width != side;
             b.p.x = x;
@@ -1535,7 +1549,7 @@ jobs:
               // one small opaque window per insect, so it can be touched
               private class Bug extends View {
                   final float[] rec = new float[10];
-                  float half;
+                  float half, zoom;
                   final WindowManager.LayoutParams p = new WindowManager.LayoutParams(1, 1,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -1554,6 +1568,7 @@ jobs:
                   @Override protected void onDraw(Canvas c) {
             c.translate(half - rec[1], half - rec[2]);
             view.all = rec;
+            view.scale = zoom;
             view.paintAll(c);
                   }
 
@@ -2487,6 +2502,10 @@ jobs:
                   float x, y, h, phase, hurt, rest, roam;
                   long born, life, lay, act, clash, fed, doom, love;
                   boolean female, queen, mated, dead;
+                  float sx = -1, sy, sh, noise, hp = -1;
+                  int side = 1;
+                  long bite;
+                  Bug foe;
                   Bug held, carrier;
               }
 
@@ -2540,6 +2559,8 @@ jobs:
                   SharedPreferences cfg = c.getSharedPreferences("cfg", 0);
                   speed = cfg.getInt("speed", 100) / 100f;
                   grown = cfg.getInt("size", 100) / 100f;
+                  fighting = cfg.getBoolean("fight", true);
+                  war = cfg.getBoolean("war", false);
                   SharedPreferences s = prefs(c);
                   labels = s.getBoolean("labels", false);
                   String grid = s.getString("g" + world, "");
@@ -2589,6 +2610,7 @@ jobs:
                   Bug b = new Bug();
                   b.k = k; b.x = inX(x); b.y = inY(y); b.id = ++ids;
                   b.h = r.nextFloat() * 6.283f;
+                  b.side = r.nextBoolean() ? 1 : -1;
                   bugs.add(b);
                   return b;
               }
@@ -2710,6 +2732,53 @@ jobs:
 
               // ---------------------------------------------------------------- the ground
 
+              private static final float[] DUTY = {0.58f,0.65f,0.55f,0.42f,0.62f,0.55f,0.78f,0.75f,0.45f,0.65f,0.72f,0.45f,0.45f,0.55f,0.68f,0.78f,0.6f,0.5f,0.72f,0.68f,0.72f,0.65f,0.62f,0.6f,0.6f,0.6f,0.6f,0.72f,0.5f,0.65f,0.5f,0.62f,0.72f,0.65f}, STRIDE = {1f,1f,0.9f,1.4f,1f,0.9f,0.8f,1.3f,1.3f,0.65f,0.75f,1.2f,1.2f,1f,1f,0.9f,1f,0.7f,0.85f,0.9f,0.85f,0.8f,1f,0.8f,0.8f,1f,0.8f,0.75f,0.7f,0.65f,0.7f,1f,0.75f,0.65f}, HP = {12f,20f,9f,10f,14f,30f,140f,18f,60f,80f,110f,110f,85f,100f,45f,70f,50f,8f,150f,100f,80f,70f,40f,18f,18f,50f,18f,110f,8f,80f,8f,40f,110f,80f}, DMG = {2f,3f,3f,1.5f,3f,6f,14f,3f,2f,1f,9f,13f,11f,12f,4f,10f,8f,1f,15f,11f,9f,4f,3f,1f,1f,8f,1f,9f,1f,1f,1f,3f,9f,1f};
+              private static final String TEMPER = "aaaaahhhssdhhhshhshhdddsshsdsssdds";  // ant, hunter, shy, defender
+              private boolean fighting, war;
+              private boolean foes(Bug a, Bug b) {
+                  if (a == b || b.dead || b.carrier != null || a.k == b.k || flies(b.k) || b.k == 24 || stage(b, last - b.born) < 3) return false;
+                  return a.k > 4 || b.k > 4 || war;
+              }
+              private boolean fight(Bug b, long now, float f) {
+                  if (!fighting || flies(b.k) || b.k == 24 || b.k == 27) return false;
+                  if (b.hp < 0) b.hp = HP[b.k];
+                  Bug e = b.foe;
+                  if (e != null && (e.dead || !bugs.contains(e) || Math.hypot(e.x - b.x, e.y - b.y) > 12)) e = b.foe = null;
+                  if (e == null && (tick + b.id) % 6 == 0) {
+                      float best = 9;
+                      for (Bug m : bugs) {
+                          float d = (float) Math.hypot(m.x - b.x, m.y - b.y);
+                          if (d >= best || !foes(b, m) || !clear(b.x, b.y, m.x, m.y)) continue;
+                          boolean yes = TEMPER.charAt(b.k) == 'h' && HP[m.k] < HP[b.k];
+                          if (TEMPER.charAt(b.k) == 'a') {
+                              int mates = 0;
+                              for (Bug c : bugs) if (c.k == b.k && !c.dead && Math.hypot(c.x - m.x, c.y - m.y) < 9) mates++;
+                              yes = mates >= (b.k == 2 ? 2 : b.k == 3 ? 7 : 3);
+                          }
+                          if (yes) { best = d; e = m; }
+                      }
+                      b.foe = e;
+                  }
+                  if (e == null) return false;
+                  drop(b); b.goal = -1; b.face = -1; b.rest = 0;
+                  float dx = e.x - b.x, dy = e.y - b.y;
+                  boolean flee = TEMPER.charAt(b.k) == 's' && HP[e.k] > HP[b.k];
+                  turn(b, angle(dx, dy) + (flee ? 3.14159f : 0), .25f * f);
+                  float reach = (AntService.SIZE[b.k] + AntService.SIZE[e.k]) * .022f * grown + .4f;
+                  if (flee || Math.hypot(dx, dy) > reach) {
+                      if (!advance(b, pace(b.k) * f * (flee ? 1.6f : 1.2f))) dodge(b, f);
+                  } else if (now >= b.bite) {
+                      b.bite = now + 1600 + r.nextInt(1200);
+                      b.clash = now + 800;
+                      if (e.hp < 0) e.hp = HP[e.k];
+                      e.hp -= DMG[b.k];
+                      if (e.foe == null) e.foe = b;
+                      if (TEMPER.charAt(e.k) == 'a') for (Bug c : bugs) if (c.k == e.k && !c.dead && c.foe == null && Math.hypot(c.x - e.x, c.y - e.y) < 6) c.foe = b;
+                      if (e.hp <= 0) { e.dead = true; b.foe = null; b.fed = now + ms(MEAL[b.k]); }
+                  }
+                  return true;
+              }
+
               private static boolean solid(int t) { return t == SAND || t == SOIL; }
               private static boolean liquid(int t) { return t == WATER || t == OIL; }
               private static boolean flies(int k) { return k == 25 || k == 28 || k == 30; }
@@ -2768,7 +2837,7 @@ jobs:
                   float x = b.x + (float) Math.cos(b.h) * v, y = b.y + (float) Math.sin(b.h) * v;
                   if (!stands(b, x, y)) return false;
                   b.x = x; b.y = y;
-                  b.phase = (b.phase + v * 14 / AntService.SIZE[b.k]) % 1;
+                  
                   return true;
               }
 
@@ -2782,23 +2851,24 @@ jobs:
                       tx = b.via % W + .5f; ty = b.via / W + .5f;
                   } else b.via = -1;
                   float aim = angle(tx - b.x, ty - b.y);
-                  turn(b, aim, .5f * f);
+                  turn(b, aim, .25f * f);
                   float facing = (float) Math.cos(wrap(aim - b.h));
                   if (facing > .3f && !advance(b, Math.min(v, (float) Math.hypot(tx - b.x, ty - b.y)) * facing)) {
-                      b.h = aim;  // clipped a corner
-                      advance(b, v * .5f);
+                      dodge(b, f);
                   }
                   return true;
               }
 
               private void wander(Bug b, float v, float f) {
-                  b.h += (float) r.nextGaussian() * .16f * f;
+                  b.noise += -.1f * f * b.noise + (float) r.nextGaussian() * .025f * f;  // smooth drift
+                  b.h += b.noise * f;
                   if (b.x < 2.5f || b.x > W - 2.5f || b.y < 2.5f || b.y > H - 2.5f) turn(b, angle(W / 2f - b.x, H / 2f - b.y), .2f * f);
-                  if (!advance(b, v)) b.h += r.nextBoolean() ? 1.7f : -1.7f;
+                  if (!advance(b, v)) dodge(b, f);
               }
+              private void dodge(Bug b, float f) { b.h += b.side * .3f * f; }  // turn gradually until free
 
               private boolean arrived(Bug b) {
-                  return b.goal >= 0 && Math.hypot(b.goal % W + .5f - b.x, b.goal / W + .5f - b.y) <= .7;
+                  return b.goal >= 0 && Math.hypot(b.goal % W + .5f - b.x, b.goal / W + .5f - b.y) <= 1.3f * Math.max(1, grown);
               }
 
               private void move(Bug b, float f) {
@@ -2852,9 +2922,11 @@ jobs:
                           if (Math.abs(dx) >= need || Math.abs(dy) >= need) continue;
                           float d = (float) Math.hypot(dx, dy);
                           if (d >= need || d < .001f) continue;
-                          float px = dx / d * (need - d) * .2f, py = dy / d * (need - d) * .2f;
-                          if (stands(a, a.x - px, a.y - py)) { a.x -= px; a.y -= py; }
-                          if (stands(b, b.x + px, b.y + py)) { b.x += px; b.y += py; }
+                          float over = need * .85f - d;
+                          if (over <= 0) continue;
+                          float px = dx / d * over * .12f, py = dy / d * over * .12f;
+                          if (a.foe == null && stands(a, a.x - px, a.y - py)) { a.x -= px; a.y -= py; }
+                          if (b.foe == null && stands(b, b.x + px, b.y + py)) { b.x += px; b.y += py; }
                       }
                   }
               }
@@ -3196,6 +3268,7 @@ jobs:
                   if (b.hurt > (b.k == 17 ? 300 : 3600) || now - b.born - grow(b.k) > life(b) * 1000) { b.dead = true; return; }
                   if (wet) { swim(b, f); return; }
                   if (s == 4) lay(b, now);
+                  if (s == 4 && fight(b, now, f)) return;
                   if ((tick + b.id) % 6 == 0) decide(b, now);
                   move(b, f);
               }
@@ -3408,9 +3481,17 @@ jobs:
                   for (Bug b : bugs) {
                       if (stage(b, now - b.born) != want || (want == 4 && b.queen != queens)) continue;
                       boolean shaking = !b.dead && b.doom > 0 && b.doom - now <= 600_000;
-                      all[a] = b.k; all[a + 1] = b.x * cw + (shaking ? r.nextInt(9) - 4 : 0); all[a + 2] = b.y * ch; all[a + 3] = b.h;
-                      all[a + 4] = b.phase; all[a + 5] = !b.dead && flies(b.k) && want == 4 ? .8f : 0;
-                      all[a + 7] = b.clash > now ? .4f : 0; all[a + 8] = b.dead ? 1 : 0; all[a + 9] = b.id;
+                      if (b.sx < 0) { b.sx = b.x; b.sy = b.y; b.sh = b.h; }
+              float ox = b.sx, oy = b.sy, oh = b.sh;
+              b.sx += (b.x - b.sx) * .4f; b.sy += (b.y - b.sy) * .4f; b.sh += wrap(b.h - b.sh) * .3f;
+              if (!b.dead && !(flies(b.k) && want == 4)) {
+                  float unit = AntService.SIZE[b.k] * size * getResources().getDisplayMetrics().density / 100f;
+                  b.phase = (b.phase + (float) Math.hypot((b.sx - ox) * cw, (b.sy - oy) * ch) * DUTY[b.k] / (14 * STRIDE[b.k] * unit) + Math.abs(wrap(b.sh - oh)) * .08f) % 1;
+              }
+              all[a] = b.k; all[a + 1] = b.sx * cw + (shaking ? r.nextInt(9) - 4 : 0); all[a + 2] = b.sy * ch; all[a + 3] = b.sh;
+              all[a + 4] = b.phase;
+                  all[a + 5] = !b.dead && flies(b.k) && want == 4 ? .8f : 0;
+                      all[a + 7] = b.clash > now ? Math.min(800, b.clash - now) / 1000f : 0; all[a + 8] = b.dead ? 1 : 0; all[a + 9] = b.id;
                       a += 10;
                   }
                   all = Arrays.copyOf(all, a);
@@ -4280,6 +4361,7 @@ jobs:
                   if (CACHE[k] != null) return CACHE[k];
                   Spr s = new Spr();
                   u = Math.min(7, Math.max(AntService.SIZE[k] * 2, 80) * dens / 100f);
+                  u = Math.max(u, Math.min(12, AntService.MM[k] / AntService.LEN[k] * dens * 6.3f));
                   int n = (int) (2 * HALF * u);
                   sh = null;
                   legSprites(s, k);
